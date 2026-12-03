@@ -57,3 +57,21 @@ tests/       vitest; tests/helpers has FakeClock and the tsx loader
 ## Out of scope for the MVP
 
 Web dashboard, cloud sync, launching or controlling agent processes, auto-dispatch, cross-machine coordination, authentication. Do not start these.
+
+<!-- opentask:begin -->
+## OpenTask coordination
+
+This repository coordinates work between several coding agents with OpenTask. Task state lives outside git. Use the CLI and never edit the database.
+
+Identity: the human starts you with `OPENTASK_AGENT` set (for example `OPENTASK_AGENT=opencode#1`). Check with `opentask agent whoami`. If you were given a name but `whoami` shows another, put `--as <name>` right after `agent` in every command. Do not rely on `export` inside your session.
+
+Workflow:
+1. `opentask agent ready` lists the tasks you may take, highest priority first.
+2. `opentask agent claim <id> --files "<glob>" ...` takes a task and declares the files you will edit. On `E_CLAIMED`, `E_NOT_READY` or `E_SCOPE_CONFLICT`, pick another task. Never edit files claimed by another task.
+3. `opentask agent show <id>` prints the contract. Stay inside its scope.
+4. `opentask agent note <id> "<progress>"` after each meaningful step. It renews your lease. If the reply says `contractChanged: true`, read the contract again.
+5. Blocked: `opentask agent block <id> -m "<reason>"`. Stopping early: `opentask agent release <id> -m "<state of the work>"`.
+6. Finished: run the task's verify command, then `opentask agent submit <id> -m "<summary and evidence>"`.
+
+Rules: only a human marks work done. Do not change the scope, contract or dependencies of tasks you did not create. Tasks you add with `opentask agent add` start as drafts until a human approves them.
+<!-- opentask:end -->
