@@ -1,0 +1,64 @@
+# Roadmap
+
+Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena claim, lease, dan scope murah dibangun bersama engine dan merupakan inti produk.
+
+## Sudah ada (scaffold, "V0.1+")
+
+- Engine: task, hierarki, dependency, siklus status, permission, contract, event log
+- Claim atomik, lease, recovery lazy, epoch, deteksi overlap scope
+- SQLite di git common dir (dibagi semua worktree), migrasi
+- CLI human + `opentask agent`, `--json`, `--as`, tema Mocha, `NO_COLOR`/ASCII
+- `init`: blok AGENTS.md idempoten + skills ke `.claude/skills` dan `.agents/skills`
+- Skills agent (worker, planner, handoff, review, recovery) dan skills dev
+- Tes: 100+, termasuk balapan claim lintas proses
+- `examples/auth-demo.sh`
+
+## V0.2 — MCP dan alur worktree
+
+- MCP server: sembilan tool, hanya permukaan agent (`docs/MCP-SPEC.md`)
+- `opentask work <id>`: buat worktree + branch, claim, jalankan di sana
+- `opentask doctor`: periksa lokasi database, skills terpasang, versi Node, identitas
+- Pembersihan claim milik worktree yang sudah dihapus
+- **Selesai bila:** agent MCP dan agent CLI mengerjakan task berbeda di worktree berbeda tanpa konflik.
+
+## V0.3 — Handoff terstruktur
+
+- Bidang handoff tersendiri (done, remaining, decisions, watch-out, files, verify, branch) yang disimpan dan ditampilkan saat claim
+- Snapshot contract saat rilis; diff contract antar epoch
+- Export/import markdown (rencana yang terbaca manusia)
+- Re-parent dan pemindahan task (`edit --parent`)
+- **Selesai bila:** agent kedua dapat melanjutkan pekerjaan agent pertama hanya dari handoff, diuji dengan skenario yang dituliskan.
+
+## V0.4 — Verifikasi
+
+- Jalankan `verify_cmd` di worktree pemegang saat `submit`; simpan evidence (exit code, ujung output, commit sha)
+- Gate: `submit` ditolak bila verifikasi gagal (dapat dikonfigurasi); keputusan akhir tetap human
+- Integration checkpoint: task yang menunggu beberapa task lain dapat meminta verifikasi gabungan
+- Hook git opsional: tolak commit yang menyentuh file di luar scope claim
+- **Selesai bila:** agent tidak dapat membawa task ke `review` dengan tes yang gagal.
+
+## V0.5 — TUI
+
+- `opentask board` (Ink), tema Mocha, panel dan keybinding di `docs/DESIGN-TUI.md`
+- Aksi human: buat, edit, assign, pause, cancel, review
+- Refresh via `dataVersion`
+- **Selesai bila:** semua aksi human di CLI dapat dilakukan dari TUI.
+
+## V1.0 — Stabilisasi
+
+- Dokumentasi pengguna, panduan per agent yang sudah diuji nyata
+- Uji di macOS, Linux, Windows; WSL
+- Publikasi npm, versi semver, kebijakan kompatibilitas skema
+- Evaluasi apakah `node:sqlite` sudah stabil; bila belum, siapkan driver cadangan
+
+## Ide yang belum dijadwalkan
+
+- Multi-project dalam satu database
+- Sinkronisasi dua arah dengan GitHub Issues
+- Adapter agent khusus (hook untuk menyalakan agent), bila ada kebutuhan nyata
+- Notifikasi lease habis
+- Web dashboard (hanya bila TUI terbukti tidak cukup)
+
+## Dibuang
+
+Web dashboard di MVP, auto-dispatch, cloud sync, autentikasi.

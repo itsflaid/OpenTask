@@ -1,0 +1,117 @@
+# Koordinasi: identitas, claim, lease, scope, handoff
+
+Dokumen ini menjelaskan apa yang sebenarnya dilakukan engine saat beberapa agent bekerja bersamaan, termasuk batasannya.
+
+## 1. Identitas agent
+
+Urutan penentuan nama (`src/cli/identity.ts`):
+
+1. `opentask agent --as <name> ...`
+2. `OPENTASK_AGENT`
+3. Turunan: `<provider>@<nama folder worktree>`; provider dari `OPENTASK_PROVIDER`, atau awalan nama sebelum `#`, `@`, `:`, atau `agent`.
+
+Aturan praktis:
+
+- Set `OPENTASK_AGENT` **saat meluncurkan** agent (`OPENTASK_AGENT=opencode#1 opencode`). Jangan mengandalkan `export` di dalam session: banyak harness menjalankan tiap perintah di shell baru.
+- Dua agent di worktree yang sama **harus** punya nama berbeda, kalau tidak mereka dianggap satu agent.
+- Satu agent per worktree adalah pola yang disarankan.
+- Identitas bersifat deklaratif, bukan autentikasi (`docs/PERMISSIONS.md`).
+
+## 2. Claim
+
+`claimTask` berjalan dalam satu transaksi `BEGIN IMMEDIATE`. Urutan pemeriksaan:
+
+1. Pulihkan lease yang habis (reap).
+2. Task ada (`E_NOT_FOUND`).
+3. Tidak ada claim aktif (`E_CLAIMED`, memuat nama pemegang dan kapan lease berakhir).
+4. Status `todo` (`E_INVALID_TRANSITION`). Draft, blocked, review, dan done tidak dapat di-claim.
+5. Bukan container (`E_CONTAINER`).
+6. Semua dependency selesai (`E_NOT_READY`, memuat daftar yang ditunggu).
+7. Bila ada `assignee_hint`: agent cocok berdasarkan nama atau provider (`E_NOT_ASSIGNED`).
+8. File scope tidak overlap dengan claim aktif lain (`E_SCOPE_CONFLICT`, memuat siapa memegang pola apa).
+9. Tulis claim (epoch baru), tulis scope, ubah status ke `in_progress`, catat event.
+
+Hasilnya memuat `previous` (claim sebelumnya pada task itu, bila ada) dan `warnings` (`no_file_scope` bila tidak ada file dideklarasikan).
+
+Karena langkah 3–9 berada dalam satu transaksi yang memegang kunci tulis, dua proses yang berlomba untuk task yang sama menghasilkan tepat satu pemenang. Pemenang tunggal diverifikasi oleh `tests/race.test.ts` dengan delapan proses nyata.
+
+## 3. Lease dan recovery
+
+- Default **30 menit**; dapat diubah per claim (`--lease 2h`), maksimum 24 jam.
+- Diperpanjang oleh `agent note` (juga memperbarui `last_seen` agent). Engine punya `touch` tanpa catatan; belum ada command CLI-nya, ia disiapkan untuk MCP. Tidak ada heartbeat terpisah: agent LLM hanya "hidup" saat memanggil tool, jadi catatan progress sekaligus menjadi tanda hidup.
+- **Reaper lazy.** Tidak ada proses latar. Lease yang habis dipulihkan di awal `claim`, di `readyTasks()` (dipakai `opentask ready` dan `agent ready`), di `opentask list`, dan oleh `opentask reap`. Task kembali ke `todo`, claim ditutup dengan alasan `expired`, event `claim.expired` dicatat oleh aktor `system`.
+- Akibat desain: **agent yang lambat hanya tergeser bila ada yang menginginkan task-nya.** Sebelum itu, bila ia kembali dan memanggil `note`, lease-nya hidup lagi. Task yang lease-nya habis namun belum di-reap ditandai `stale` di `list` dan `agent mine`.
+- Setelah task diambil agent lain, pemegang lama menerima `E_NOT_OWNER` untuk `touch`, `note`, `release`, dan `submit`. Pesan error menjelaskan bila penyebabnya lease yang habis.
+- **Epoch** naik tiap claim baru pada task yang sama, sehingga riwayat siapa memegang task kapan selalu terlihat.
+
+## 4. File scope
+
+Setiap claim mendeklarasikan pola file (`--files "src/api/**"`), default dari contract. Dua claim aktif pada task berbeda tidak boleh overlap.
+
+`scopesOverlap` (`src/shared/glob.ts`) bersifat **konservatif**: lebih baik melaporkan overlap yang tidak nyata (false positive) daripada melewatkan yang nyata. Aturannya:
+
+- Pola dinormalisasi: separator `/`, tanpa `./`, akhiran `/` menjadi `/**`.
+- Dua pola tidak overlap bila awalan literalnya (segmen sebelum karakter glob pertama) berbeda.
+- Pola tanpa `**` dan tanpa `{}` memiliki kedalaman tetap; bila kedalaman minimum yang satu melebihi kedalaman tetap yang lain, tidak overlap.
+- Selain itu dianggap overlap. Nama polos tanpa glob (`src/api`) dianggap bisa menutupi isi folder itu.
+
+**Batas yang perlu diketahui:** scope bersifat *advisory*. OpenTask tidak membaca filesystem dan tidak mencegah agent mengedit file lain. Isolasi nyata datang dari satu worktree per agent. Pemeriksaan otomatis (hook git yang menolak commit di luar scope) ada di daftar ide, bukan di MVP.
+
+Mengubah `scope.files` pada task yang sedang di-claim tidak mengubah scope claim; ubah dengan release lalu claim ulang.
+
+## 5. Handoff
+
+**Sekarang (dasar):**
+
+- `agent release <id> -m "<keadaan pekerjaan>"` menulis catatan `handoff: ...` lalu melepas claim; task kembali ke antrean.
+- Claim berikutnya menampilkan `previous` (agent, epoch, alasan rilis) dan peringatan `taken over from ...`.
+- `agent show <id>` menampilkan contract dan delapan event terakhir, termasuk catatan handoff.
+- `agent block` untuk berhenti karena sesuatu di luar repo: task keluar dari antrean sampai human `unblock`.
+
+Format isi pesan handoff yang dianjurkan ada di `skills/opentask-handoff/SKILL.md` (Done / Remaining / Decisions / Watch out / Files / Verify / Branch).
+
+**V0.3:** handoff terstruktur (bidang tersendiri, bukan teks bebas), snapshot contract saat rilis, dan export markdown.
+
+## 6. Contract berubah saat dikerjakan
+
+Mengubah contract atau `verify_cmd` menaikkan `contract_version`. Pemegang claim yang berikutnya memanggil `note`/`touch` menerima `contractChanged: true` sekali, lalu diminta membaca ulang dengan `agent show`.
+
+## 7. Kode error
+
+| Kode | Arti | Respons yang tepat |
+|---|---|---|
+| `E_NOT_FOUND` | Task tidak ada | Periksa id |
+| `E_INVALID_INPUT` | Masukan tidak valid | Perbaiki argumen |
+| `E_FORBIDDEN` | Aksi ini bukan untuk pelaku tersebut | Jangan mencari jalan pintas; minta human |
+| `E_INVALID_TRANSITION` | Status tidak mengizinkan aksi | Lihat status saat ini |
+| `E_NOT_READY` | Dependency belum selesai | Ambil task lain |
+| `E_CLAIMED` | Sudah dipegang agent lain | Ambil task lain |
+| `E_SCOPE_CONFLICT` | File overlap dengan task berjalan | Persempit scope atau ambil task lain |
+| `E_NOT_OWNER` | Bukan pemegang claim (mungkin lease habis) | Berhenti mengedit; `agent mine` |
+| `E_NOT_ASSIGNED` | Task dicadangkan untuk agent lain | Ambil task lain |
+| `E_CYCLE` | Dependency membentuk siklus | Ubah dependency |
+| `E_CONTAINER` | Task punya subtask | Ambil subtask-nya |
+| `E_BUSY` | Database sibuk melebihi 5 detik | Coba lagi |
+| `E_SCHEMA_TOO_NEW` | Database ditulis opentask yang lebih baru | Upgrade opentask |
+| `E_INTERNAL` | Bug | Laporkan |
+
+Exit code: 0 sukses, 1 kegagalan yang diharapkan (kode di atas), 2 kesalahan internal.
+
+## 8. Skenario kegagalan
+
+| Skenario | Perilaku | Catatan |
+|---|---|---|
+| Dua agent claim task yang sama bersamaan | Tepat satu menang; lainnya `E_CLAIMED` | Diuji lintas proses |
+| Agent crash di tengah task | Lease habis; di-reap saat ada yang claim/`ready`; agent berikutnya melihat `previous` dan catatan | File yang setengah diedit **tidak** dikembalikan; baca `git status`/`diff` |
+| Agent lambat tapi hidup (tanpa note > lease) | Task bisa diambil agent lain; pemegang lama mendapat `E_NOT_OWNER` | Risiko dua agent mengedit file yang sama bila satu worktree; gunakan worktree terpisah |
+| Laptop sleep lalu bangun | Semua lease tampak habis | Hanya di-reap saat dibutuhkan; pemegang yang kembali lebih dulu mempertahankan task-nya |
+| Dua agent bernama sama | Dianggap satu agent | Beri nama berbeda |
+| Dependency di-cancel | Dependen tetap menunggu (`waitingOn`) | Human menghapus dependency atau membuka kembali task |
+| Review ditolak | Task kembali `todo`, epoch berikutnya naik, catatan tetap ada | |
+| Parent dibatalkan | Seluruh subtree dibatalkan, claim aktif ditutup `cancelled` | |
+| Agent menambah subtask di bawah task human | Berstatus draft, tidak mengubah induknya sampai disetujui | |
+| Database dibuka versi lama | `E_SCHEMA_TOO_NEW` | Tidak menebak |
+| Dua proses migrasi bersamaan | Versi dibaca ulang di bawah kunci tulis; hanya satu yang migrasi | |
+| Worktree dihapus | Claim tetap sampai lease habis | Human dapat `opentask release <id>` |
+| Database di filesystem jaringan | Tidak didukung | WAL tidak aman di sana |
+| Agent mengedit di luar scope | Tidak terdeteksi | Scope advisory; lihat bagian 4 |

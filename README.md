@@ -1,0 +1,157 @@
+# OpenTask
+
+**A local-first coordination and verification layer for humans and AI coding agents.**
+
+Run OpenCode, Claude Code, Codex, Gemini CLI or Antigravity side by side on one repository, and keep them from taking the same task, editing the same files, losing context when a session dies, or declaring their own work done.
+
+```
+$ opentask list
+◆ OpenTask  ▰▰▰▱▱▱▱▱▱▱▱▱ 1/4 done  0 ready · 1 agent
+
+◐ OT-1 Implement Authentication System  1/4
+  ├─ ✓ OT-2 Database schema
+  ├─ ◐ OT-3 Authentication API  claude 30:00
+  ├─ ○ OT-4 Login UI  ← OT-3
+  └─ ○ OT-5 Integration tests  ← OT-3 OT-4
+```
+
+One CLI, one SQLite file per repository. No server, no account, no daemon.
+
+## Status
+
+Early. The engine and CLI work and are tested. Several planned interfaces are not built yet.
+
+| Area | Status |
+|---|---|
+| Tasks, hierarchy, dependencies, computed readiness | working |
+| Atomic claims, leases, recovery of abandoned work, file scopes | working, tested across real processes |
+| Human and agent permissions, draft proposals, review gate | working |
+| `opentask init` (AGENTS.md block, agent skills) | working |
+| MCP server | planned, V0.2 |
+| Structured handoff, markdown export | planned, V0.3 |
+| Running the verify command and keeping evidence | planned, V0.4 |
+| Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
+
+Not yet published to npm. Not yet tested on Windows.
+
+## Requirements
+
+Node.js 22.13 or newer. SQLite comes from Node itself (`node:sqlite`), so there is no native build step. Git is recommended: inside a repository, every worktree shares one database.
+
+## Install from source
+
+```bash
+pnpm install
+pnpm build
+npm link            # puts `opentask` on your PATH
+```
+
+## Quick start
+
+```bash
+cd your-repo
+opentask init       # database, an OpenTask block in AGENTS.md, skills for your agents
+
+opentask add "Database schema" --files "db/**" --verify "pnpm test db"
+opentask add "Authentication API" --files "src/api/auth/**" --after 1
+opentask list
+```
+
+Start each agent in its own git worktree, with a name:
+
+```bash
+git worktree add ../your-repo-a -b a
+(cd ../your-repo-a && OPENTASK_AGENT=opencode#1 opencode)
+```
+
+The agents read the instructions that `init` wrote and take it from there:
+
+```bash
+opentask agent ready
+opentask agent claim 1 --files "db/**"
+opentask agent note 1 "tables written, migration next"
+opentask agent submit 1 -m "pnpm test db: 14 passed"
+```
+
+You review from your own terminal:
+
+```bash
+opentask review 1 approve        # or: reject -m "missing the sessions table"
+```
+
+A complete scripted run of this flow, with two worktrees: `examples/auth-demo.sh`.
+
+## How it works
+
+- **Tasks** form a tree and can depend on each other. A task is *ready* only when its dependencies are done and nobody holds it. Readiness is computed, never stored.
+- **Claims** are atomic. When several processes race for one task, exactly one wins. A claim carries a **lease** that every progress note renews, and a **file scope** that must not overlap another active claim.
+- **Abandoned work** returns to the queue when its lease runs out. There is no background process: recovery happens when someone claims or reads the queue.
+- **Agents propose, humans decide.** Agents can add drafts, take ready tasks, report progress and blockers, and submit. Only a human approves drafts, accepts or rejects reviews, cancels, reopens, or takes a task away.
+- **Every change is an event**, so the history of who did what, and what was handed over, is always there.
+
+Details: `docs/ARCHITECTURE.md`, `docs/COORDINATION.md`, `docs/PERMISSIONS.md`.
+
+## Commands
+
+Human (run these in your own terminal):
+
+| Command | Purpose |
+|---|---|
+| `init` | Set up database, AGENTS.md block and skills |
+| `add`, `edit`, `dep add\|rm` | Create and shape tasks |
+| `list`, `show`, `ready`, `log`, `agents` | Look at the board |
+| `approve [-r]` | Approve agent drafts |
+| `review <id> approve\|reject` | Decide on submitted work |
+| `release`, `unblock`, `cancel`, `reopen` | Take control |
+| `reap` | Return tasks with an expired lease to the queue |
+
+Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
+
+Environment: `OPENTASK_AGENT` (agent name, set when launching the agent), `OPENTASK_DB` (database path), `NO_COLOR`, `OPENTASK_ASCII`.
+
+## Agent skills
+
+`opentask init` installs five skills into `.claude/skills` and `.agents/skills`, which together cover Claude Code, OpenCode, Codex, Gemini CLI and Antigravity (`docs/AGENT-SETUP.md`):
+
+| Skill | For |
+|---|---|
+| `opentask-worker` | Taking and finishing tasks |
+| `opentask-planner` | Breaking a goal into drafts for you to approve |
+| `opentask-handoff` | Handing half-done work to the next agent |
+| `opentask-review` | Preparing evidence so you can review quickly |
+| `opentask-recovery` | Finding their place again after a restart |
+
+## What it does not do
+
+OpenTask coordinates agents; it does not start, stop or control them. It does not authenticate them either: the human-only commands guard against an eager agent, not a determined one (`docs/PERMISSIONS.md`). File scopes are advisory; one worktree per agent is the real isolation. There is no web dashboard, cloud sync or cross-machine coordination.
+
+## Documentation
+
+Design documents are in Indonesian, with English technical terms.
+
+| Document | Contents |
+|---|---|
+| `docs/PRD.md` | Product requirements, scope, MVP criteria |
+| `docs/ANALISIS-PRODUK.md` | Critical evaluation of the idea and alternatives |
+| `docs/ARCHITECTURE.md` | Layers, storage, concurrency |
+| `docs/DOMAIN-MODEL.md` | Entities, states, readiness, contracts |
+| `docs/COORDINATION.md` | Identity, claims, leases, scopes, handoff, failure scenarios |
+| `docs/PERMISSIONS.md` | Who may do what, and the limits of the guard |
+| `docs/DESIGN-TUI.md` | Theme and TUI design (preview: `docs/preview/opentask-tui.html`) |
+| `docs/MCP-SPEC.md` | Planned MCP server |
+| `docs/AGENT-SETUP.md` | Setting up each agent |
+| `docs/DEV-WORKFLOW.md` | Instructions for agents developing OpenTask with OpenTask, and the human setup |
+| `docs/ROADMAP.md`, `docs/adr/` | Plan and decisions |
+
+## Development
+
+```bash
+pnpm install
+pnpm check          # typecheck and all tests
+```
+
+See `AGENTS.md` and `CONTRIBUTING.md`.
+
+## License
+
+MIT

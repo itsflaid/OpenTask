@@ -1,0 +1,83 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { LATEST_SCHEMA_VERSION, migrate, openDb } from '../src/db/open.js';
+import { openRaw } from '../src/db/sqlite.js';
+
+function version(db: ReturnType<typeof openRaw>): number {
+  return (db.prepare('PRAGMA user_version').get() as unknown as { user_version: number }).user_version;
+}
+
+describe('migrations', () => {
+  it('bring an empty database to the latest version', () => {
+    const db = openRaw(':memory:');
+    expect(version(db)).toBe(0);
+    migrate(db);
+    expect(version(db)).toBe(LATEST_SCHEMA_VERSION);
+  });
+
+  it('are idempotent', () => {
+    const db = openRaw(':memory:');
+    migrate(db);
+    migrate(db);
+    expect(version(db)).toBe(LATEST_SCHEMA_VERSION);
+  });
+
+  it('keep data when a database is reopened', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'opentask-mig-'));
+    const file = path.join(dir, 'x.db');
+    const a = openDb(file);
+    a.prepare("INSERT INTO agent (id, provider, first_seen, last_seen) VALUES ('a', 'p', 1, 1)").run();
+    a.close();
+    const b = openDb(file);
+    expect(b.prepare('SELECT id FROM agent').all()).toHaveLength(1);
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('refuse a database written by a newer opentask instead of guessing', () => {
+    const db = openRaw(':memory:');
+    migrate(db);
+    db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 1}`);
+    expect(() => migrate(db)).toThrow(/schema v\d+ but this opentask only understands/);
+    try {
+      migrate(db);
+    } catch (e) {
+      expect((e as { code?: string }).code).toBe('E_SCHEMA_TOO_NEW');
+    }
+  });
+});
+
+describe('what the database enforces by itself', () => {
+  function seeded() {
+    const db = openDb(':memory:');
+    db.exec(`
+      INSERT INTO agent (id, provider, first_seen, last_seen) VALUES ('a1','p',1,1), ('a2','p',1,1);
+      INSERT INTO task (title, status, created_by, created_at, updated_at) VALUES ('t','todo','human',1,1);
+    `);
+    return db;
+  }
+  const claim = (agent: string, epoch: number) =>
+    `INSERT INTO claim (task_id, agent_id, epoch, acquired_at, lease_sec, lease_expires_at, last_touch_at, seen_contract_version)
+     VALUES (1, '${agent}', ${epoch}, 1, 60, 61, 1, 1)`;
+
+  it('refuses a second active claim on the same task', () => {
+    const db = seeded();
+    db.exec(claim('a1', 1));
+    expect(() => db.exec(claim('a2', 2))).toThrow(/UNIQUE/);
+  });
+
+  it('allows a new claim once the previous one is released', () => {
+    const db = seeded();
+    db.exec(claim('a1', 1));
+    db.exec("UPDATE claim SET released_at = 5, release_reason = 'released' WHERE task_id = 1");
+    expect(() => db.exec(claim('a2', 2))).not.toThrow();
+  });
+
+  it('refuses an unknown status and a dependency on itself', () => {
+    const db = seeded();
+    expect(() => db.exec("UPDATE task SET status = 'finished' WHERE id = 1")).toThrow(/CHECK/);
+    expect(() => db.exec('INSERT INTO dependency (task_id, depends_on_id) VALUES (1, 1)')).toThrow(/CHECK/);
+  });
+});

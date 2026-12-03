@@ -1,0 +1,895 @@
+import type { Db, Param } from '../db/sqlite.js';
+import { inTransaction } from '../db/tx.js';
+import { systemClock, type Clock } from '../shared/clock.js';
+import { OpenTaskError } from '../shared/errors.js';
+import { normalizePattern, scopesOverlap } from '../shared/glob.js';
+import { actorRef, SYSTEM, type Actor } from './actor.js';
+import { parseContract, type Contract } from './contract.js';
+import { assertCan } from './permissions.js';
+import { assertTransition } from './transitions.js';
+import type {
+  AgentView,
+  ClaimResult,
+  ClaimView,
+  EventView,
+  PreviousClaim,
+  ReapedClaim,
+  ReleaseReason,
+  Summary,
+  TaskStatus,
+  TaskView,
+  TouchResult,
+} from './types.js';
+
+interface TaskRow {
+  id: number;
+  parent_id: number | null;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: number;
+  assignee_hint: string | null;
+  contract: string;
+  verify_cmd: string | null;
+  blocked_reason: string | null;
+  contract_version: number;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ClaimRow {
+  id: number;
+  task_id: number;
+  agent_id: string;
+  epoch: number;
+  acquired_at: number;
+  lease_sec: number;
+  lease_expires_at: number;
+  last_touch_at: number;
+  seen_contract_version: number;
+  worktree: string | null;
+  released_at: number | null;
+  release_reason: ReleaseReason | null;
+}
+
+export interface EngineOptions {
+  clock?: Clock;
+  /** Lease length in seconds when a claim does not ask for one. Default 30 minutes. */
+  defaultLeaseSec?: number;
+}
+
+export interface CreateTaskInput {
+  title: string;
+  description?: string;
+  parentId?: number;
+  priority?: number;
+  /** Humans only: create as a draft instead of todo. Agents always create drafts. */
+  draft?: boolean;
+  contract?: unknown;
+  /** Shortcut for contract.scope.files. */
+  files?: string[];
+  verifyCmd?: string;
+  dependsOn?: number[];
+  assigneeHint?: string;
+}
+
+export interface UpdateTaskInput {
+  title?: string;
+  description?: string;
+  priority?: number;
+  contract?: unknown;
+  files?: string[];
+  verifyCmd?: string | null;
+  assigneeHint?: string | null;
+}
+
+export interface ClaimOptions {
+  /** Files this claim will edit. Defaults to the contract's scope. */
+  files?: string[];
+  leaseSec?: number;
+  worktree?: string;
+}
+
+export interface TaskFilter {
+  status?: TaskStatus[];
+  parentId?: number | null;
+}
+
+const MAX_LEASE_SEC = 24 * 60 * 60;
+
+function matchesHint(hint: string, actor: Actor): boolean {
+  const h = hint.toLowerCase();
+  return h === actor.id.toLowerCase() || (actor.provider !== undefined && h === actor.provider.toLowerCase());
+}
+
+/**
+ * The core engine. It knows nothing about the CLI, the MCP server or the TUI.
+ * Every public method takes the acting `Actor` first and checks what that actor may do.
+ */
+export class Engine {
+  readonly clock: Clock;
+  readonly defaultLeaseSec: number;
+
+  constructor(
+    readonly db: Db,
+    opts: EngineOptions = {},
+  ) {
+    this.clock = opts.clock ?? systemClock;
+    this.defaultLeaseSec = opts.defaultLeaseSec ?? 30 * 60;
+  }
+
+  // ---------------------------------------------------------------- plumbing
+
+  private tx<T>(fn: () => T): T {
+    return inTransaction(this.db, fn);
+  }
+
+  private all<T>(sql: string, ...p: Param[]): T[] {
+    return this.db.prepare(sql).all(...p) as unknown as T[];
+  }
+
+  private one<T>(sql: string, ...p: Param[]): T | undefined {
+    return this.db.prepare(sql).get(...p) as unknown as T | undefined;
+  }
+
+  private run(sql: string, ...p: Param[]): { id: number; changes: number } {
+    const r = this.db.prepare(sql).run(...p);
+    return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
+  }
+
+  private event(actor: Actor, type: string, taskId: number | null, payload: object = {}): void {
+    this.run(
+      'INSERT INTO event (ts, task_id, actor, type, payload) VALUES (?, ?, ?, ?, ?)',
+      this.clock.now(),
+      taskId,
+      actorRef(actor),
+      type,
+      JSON.stringify(payload),
+    );
+  }
+
+  private row(id: number): TaskRow {
+    const r = this.one<TaskRow>('SELECT * FROM task WHERE id = ?', id);
+    if (!r) throw new OpenTaskError('E_NOT_FOUND', `task ${id} does not exist`, { id });
+    return r;
+  }
+
+  /**
+   * Children that count towards their parent. Drafts do not count while the parent is
+   * itself approved, so an agent proposing a subtask cannot change what a human task is
+   * (leaf or container, ready or not) before a human approves it.
+   */
+  private children(parent: TaskRow): TaskRow[] {
+    const draftClause = parent.status === 'draft' ? '' : " AND status <> 'draft'";
+    return this.all<TaskRow>(
+      `SELECT * FROM task WHERE parent_id = ? AND status <> 'cancelled'${draftClause} ORDER BY id`,
+      parent.id,
+    );
+  }
+
+  private depsOf(id: number): number[] {
+    return this.all<{ depends_on_id: number }>(
+      'SELECT depends_on_id FROM dependency WHERE task_id = ? ORDER BY depends_on_id',
+      id,
+    ).map((r) => r.depends_on_id);
+  }
+
+  private descendantIds(id: number): number[] {
+    return this.all<{ id: number }>(
+      `WITH RECURSIVE d(id) AS (
+         SELECT id FROM task WHERE parent_id = ?
+         UNION ALL
+         SELECT t.id FROM task t JOIN d ON t.parent_id = d.id
+       ) SELECT id FROM d`,
+      id,
+    ).map((r) => r.id);
+  }
+
+  private activeClaim(taskId: number): ClaimRow | undefined {
+    return this.one<ClaimRow>('SELECT * FROM claim WHERE task_id = ? AND released_at IS NULL', taskId);
+  }
+
+  private scopeOf(claimId: number): string[] {
+    return this.all<{ pattern: string }>(
+      'SELECT pattern FROM claim_scope WHERE claim_id = ? ORDER BY pattern',
+      claimId,
+    ).map((r) => r.pattern);
+  }
+
+  private claimView(c: ClaimRow): ClaimView {
+    return {
+      id: c.id,
+      agentId: c.agent_id,
+      epoch: c.epoch,
+      acquiredAt: c.acquired_at,
+      leaseExpiresAt: c.lease_expires_at,
+      leaseSec: c.lease_sec,
+      lastTouchAt: c.last_touch_at,
+      worktree: c.worktree,
+      scope: this.scopeOf(c.id),
+    };
+  }
+
+  /** A leaf is done when it is marked done. A container is done when all its children are. */
+  private effectiveDone(id: number): boolean {
+    const r = this.row(id);
+    const kids = this.children(r);
+    if (kids.length === 0) return r.status === 'done';
+    return kids.every((k) => this.effectiveDone(k.id));
+  }
+
+  private effectiveStatus(r: TaskRow, kids: TaskRow[]): TaskStatus {
+    if (kids.length === 0) return r.status;
+    if (kids.every((k) => this.effectiveDone(k.id))) return 'done';
+    if (kids.some((k) => k.status === 'in_progress' || k.status === 'review')) return 'in_progress';
+    if (kids.every((k) => k.status === 'draft')) return 'draft';
+    return r.status;
+  }
+
+  private view(r: TaskRow): TaskView {
+    const kids = this.children(r);
+    const dependsOn = this.depsOf(r.id);
+    const waitingOn = dependsOn.filter((d) => !this.effectiveDone(d));
+    const claimRow = this.activeClaim(r.id);
+    const isContainer = kids.length > 0;
+    return {
+      id: r.id,
+      parentId: r.parent_id,
+      title: r.title,
+      description: r.description,
+      status: r.status,
+      effectiveStatus: this.effectiveStatus(r, kids),
+      priority: r.priority,
+      assigneeHint: r.assignee_hint,
+      contract: parseContract(JSON.parse(r.contract)),
+      contractVersion: r.contract_version,
+      verifyCmd: r.verify_cmd,
+      blockedReason: r.blocked_reason,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      dependsOn,
+      waitingOn,
+      isContainer,
+      ready: r.status === 'todo' && !isContainer && waitingOn.length === 0 && !claimRow,
+      claim: claimRow ? this.claimView(claimRow) : null,
+      stale: claimRow ? claimRow.lease_expires_at <= this.clock.now() : false,
+      progress: isContainer
+        ? { done: kids.filter((k) => this.effectiveDone(k.id)).length, total: kids.length }
+        : null,
+    };
+  }
+
+  private setStatus(row: TaskRow, to: TaskStatus, blockedReason: string | null = null): void {
+    assertTransition(row.status, to);
+    this.run(
+      'UPDATE task SET status = ?, blocked_reason = ?, updated_at = ? WHERE id = ?',
+      to,
+      blockedReason,
+      this.clock.now(),
+      row.id,
+    );
+  }
+
+  private endClaim(c: ClaimRow, reason: ReleaseReason): void {
+    this.run('UPDATE claim SET released_at = ?, release_reason = ? WHERE id = ?', this.clock.now(), reason, c.id);
+  }
+
+  private upsertAgent(actor: Actor, worktree?: string): void {
+    const now = this.clock.now();
+    this.run(
+      `INSERT INTO agent (id, provider, worktree, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen,
+         worktree = COALESCE(excluded.worktree, agent.worktree)`,
+      actor.id,
+      actor.provider ?? actor.kind,
+      worktree ?? null,
+      now,
+      now,
+    );
+  }
+
+  /** The active claim, provided `actor` holds it. Throws E_NOT_OWNER otherwise. */
+  private ownedClaim(actor: Actor, taskId: number): ClaimRow {
+    const claim = this.activeClaim(taskId);
+    if (!claim) {
+      this.row(taskId);
+      const last = this.one<ClaimRow>(
+        'SELECT * FROM claim WHERE task_id = ? ORDER BY id DESC LIMIT 1',
+        taskId,
+      );
+      const expiredForYou = last?.release_reason === 'expired' && last.agent_id === actor.id;
+      throw new OpenTaskError(
+        'E_NOT_OWNER',
+        expiredForYou
+          ? `your lease on task ${taskId} expired and the task went back to the queue; claim it again if it is still free`
+          : `you do not hold a claim on task ${taskId}`,
+        { taskId },
+      );
+    }
+    if (claim.agent_id !== actor.id) {
+      throw new OpenTaskError('E_NOT_OWNER', `task ${taskId} is held by ${claim.agent_id}`, {
+        taskId,
+        heldBy: claim.agent_id,
+      });
+    }
+    return claim;
+  }
+
+  private renew(claim: ClaimRow, task: TaskRow, actor: Actor): TouchResult {
+    const now = this.clock.now();
+    const leaseExpiresAt = now + claim.lease_sec;
+    this.run(
+      'UPDATE claim SET lease_expires_at = ?, last_touch_at = ?, seen_contract_version = ? WHERE id = ?',
+      leaseExpiresAt,
+      now,
+      task.contract_version,
+      claim.id,
+    );
+    this.run('UPDATE agent SET last_seen = ? WHERE id = ?', now, actor.id);
+    return {
+      leaseExpiresAt,
+      contractChanged: task.contract_version !== claim.seen_contract_version,
+      contractVersion: task.contract_version,
+    };
+  }
+
+  // ------------------------------------------------------------------- tasks
+
+  createTask(actor: Actor, input: CreateTaskInput): TaskView {
+    assertCan(actor, 'task.create');
+    const title = input.title?.trim();
+    if (!title) throw new OpenTaskError('E_INVALID_INPUT', 'a task needs a title');
+    const priority = input.priority ?? 2;
+    if (!Number.isInteger(priority) || priority < 0 || priority > 3) {
+      throw new OpenTaskError('E_INVALID_INPUT', 'priority must be an integer from 0 (urgent) to 3 (low)');
+    }
+    const contract = parseContract(input.contract ?? {});
+    contract.scope.files = (input.files?.length ? input.files : contract.scope.files).map(normalizePattern);
+
+    return this.tx(() => {
+      if (input.parentId !== undefined) {
+        const parent = this.row(input.parentId);
+        if (parent.status === 'done' || parent.status === 'cancelled') {
+          throw new OpenTaskError('E_INVALID_INPUT', `parent task ${parent.id} is ${parent.status}`);
+        }
+        if (this.activeClaim(parent.id)) {
+          throw new OpenTaskError('E_INVALID_INPUT', `parent task ${parent.id} is being worked on and cannot get children`);
+        }
+      }
+      const status: TaskStatus = actor.kind === 'agent' || input.draft ? 'draft' : 'todo';
+      const now = this.clock.now();
+      const { id } = this.run(
+        `INSERT INTO task (parent_id, title, description, status, priority, assignee_hint, contract,
+                           verify_cmd, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        input.parentId ?? null,
+        title,
+        input.description ?? '',
+        status,
+        priority,
+        input.assigneeHint ?? null,
+        JSON.stringify(contract),
+        input.verifyCmd ?? null,
+        actorRef(actor),
+        now,
+        now,
+      );
+      for (const dep of input.dependsOn ?? []) this.insertDependency(actor, id, dep);
+      this.event(actor, 'task.created', id, { title, status, parentId: input.parentId ?? null });
+      return this.view(this.row(id));
+    });
+  }
+
+  updateTask(actor: Actor, id: number, patch: UpdateTaskInput): TaskView {
+    return this.tx(() => {
+      const row = this.row(id);
+      assertCan(actor, 'task.edit', { task: { createdBy: row.created_by, status: row.status } });
+      if (row.status === 'done' || row.status === 'cancelled') {
+        throw new OpenTaskError('E_INVALID_INPUT', `task ${id} is ${row.status}; reopen it before editing`);
+      }
+      const sets: string[] = [];
+      const vals: Param[] = [];
+      const changed: string[] = [];
+      let bump = false;
+
+      if (patch.title !== undefined) {
+        if (!patch.title.trim()) throw new OpenTaskError('E_INVALID_INPUT', 'a task needs a title');
+        sets.push('title = ?');
+        vals.push(patch.title.trim());
+        changed.push('title');
+      }
+      if (patch.description !== undefined) {
+        sets.push('description = ?');
+        vals.push(patch.description);
+        changed.push('description');
+      }
+      if (patch.priority !== undefined) {
+        if (!Number.isInteger(patch.priority) || patch.priority < 0 || patch.priority > 3) {
+          throw new OpenTaskError('E_INVALID_INPUT', 'priority must be an integer from 0 (urgent) to 3 (low)');
+        }
+        sets.push('priority = ?');
+        vals.push(patch.priority);
+        changed.push('priority');
+      }
+      if (patch.contract !== undefined || patch.files !== undefined) {
+        const base = patch.contract !== undefined ? parseContract(patch.contract) : parseContract(JSON.parse(row.contract));
+        if (patch.files !== undefined) base.scope.files = patch.files;
+        base.scope.files = base.scope.files.map(normalizePattern);
+        sets.push('contract = ?');
+        vals.push(JSON.stringify(base));
+        changed.push('contract');
+        bump = true;
+      }
+      if (patch.verifyCmd !== undefined) {
+        sets.push('verify_cmd = ?');
+        vals.push(patch.verifyCmd);
+        changed.push('verifyCmd');
+        bump = true;
+      }
+      if (patch.assigneeHint !== undefined) {
+        sets.push('assignee_hint = ?');
+        vals.push(patch.assigneeHint);
+        changed.push('assigneeHint');
+      }
+      if (sets.length === 0) return this.view(row);
+      if (bump) sets.push('contract_version = contract_version + 1');
+      sets.push('updated_at = ?');
+      vals.push(this.clock.now(), id);
+      this.run(`UPDATE task SET ${sets.join(', ')} WHERE id = ?`, ...vals);
+      this.event(actor, 'task.updated', id, { changed });
+      return this.view(this.row(id));
+    });
+  }
+
+  /** Human approves a draft. With `recursive`, the drafts below it too. */
+  approveTask(actor: Actor, id: number, opts: { recursive?: boolean } = {}): number[] {
+    assertCan(actor, 'task.approve');
+    return this.tx(() => {
+      const ids = [id, ...(opts.recursive ? this.descendantIds(id) : [])];
+      const approved: number[] = [];
+      for (const tid of ids) {
+        const row = this.row(tid);
+        if (tid !== id && row.status !== 'draft') continue;
+        this.setStatus(row, 'todo');
+        this.event(actor, 'task.approved', tid, {});
+        approved.push(tid);
+      }
+      return approved;
+    });
+  }
+
+  cancelTask(actor: Actor, id: number): number[] {
+    assertCan(actor, 'task.cancel');
+    return this.tx(() => {
+      const root = this.row(id);
+      const rows = [root, ...this.descendantIds(id).map((d) => this.row(d))];
+      const cancelled: number[] = [];
+      for (const row of rows) {
+        if (row.id !== id && (row.status === 'done' || row.status === 'cancelled')) continue;
+        const claim = this.activeClaim(row.id);
+        if (claim) this.endClaim(claim, 'cancelled');
+        this.setStatus(row, 'cancelled');
+        this.event(actor, 'task.cancelled', row.id, {});
+        cancelled.push(row.id);
+      }
+      return cancelled;
+    });
+  }
+
+  reopenTask(actor: Actor, id: number): TaskView {
+    assertCan(actor, 'task.reopen');
+    return this.tx(() => {
+      const row = this.row(id);
+      this.setStatus(row, 'todo');
+      this.event(actor, 'task.reopened', id, { from: row.status });
+      return this.view(this.row(id));
+    });
+  }
+
+  // ------------------------------------------------------------- dependencies
+
+  private insertDependency(actor: Actor, taskId: number, dependsOnId: number): void {
+    const task = this.row(taskId);
+    this.row(dependsOnId);
+    assertCan(actor, 'dependency.edit', { task: { createdBy: task.created_by, status: task.status } });
+    if (!['draft', 'todo', 'blocked'].includes(task.status)) {
+      throw new OpenTaskError('E_INVALID_INPUT', `cannot add a dependency to a ${task.status} task`);
+    }
+    if (taskId === dependsOnId) throw new OpenTaskError('E_CYCLE', 'a task cannot depend on itself');
+    // Cycle if taskId is already somewhere upstream of dependsOnId.
+    const cycle = this.one<{ x: number }>(
+      `WITH RECURSIVE up(id) AS (
+         SELECT depends_on_id FROM dependency WHERE task_id = ?
+         UNION
+         SELECT d.depends_on_id FROM dependency d JOIN up ON d.task_id = up.id
+       ) SELECT 1 AS x FROM up WHERE id = ? LIMIT 1`,
+      dependsOnId,
+      taskId,
+    );
+    if (cycle) {
+      throw new OpenTaskError('E_CYCLE', `task ${dependsOnId} already depends on task ${taskId}, directly or indirectly`, {
+        taskId,
+        dependsOnId,
+      });
+    }
+    const r = this.run('INSERT OR IGNORE INTO dependency (task_id, depends_on_id) VALUES (?, ?)', taskId, dependsOnId);
+    if (r.changes > 0) this.event(actor, 'dependency.added', taskId, { dependsOn: dependsOnId });
+  }
+
+  addDependency(actor: Actor, taskId: number, dependsOnId: number): TaskView {
+    return this.tx(() => {
+      this.insertDependency(actor, taskId, dependsOnId);
+      return this.view(this.row(taskId));
+    });
+  }
+
+  removeDependency(actor: Actor, taskId: number, dependsOnId: number): TaskView {
+    return this.tx(() => {
+      const task = this.row(taskId);
+      assertCan(actor, 'dependency.edit', { task: { createdBy: task.created_by, status: task.status } });
+      const r = this.run('DELETE FROM dependency WHERE task_id = ? AND depends_on_id = ?', taskId, dependsOnId);
+      if (r.changes > 0) this.event(actor, 'dependency.removed', taskId, { dependsOn: dependsOnId });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  // -------------------------------------------------------------------- reads
+
+  getTask(id: number): TaskView {
+    return this.view(this.row(id));
+  }
+
+  listTasks(filter: TaskFilter = {}): TaskView[] {
+    const where: string[] = [];
+    const p: Param[] = [];
+    if (filter.status?.length) {
+      where.push(`status IN (${filter.status.map(() => '?').join(',')})`);
+      p.push(...filter.status);
+    }
+    if (filter.parentId === null) where.push('parent_id IS NULL');
+    else if (filter.parentId !== undefined) {
+      where.push('parent_id = ?');
+      p.push(filter.parentId);
+    }
+    const sql = `SELECT * FROM task ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY priority, id`;
+    return this.all<TaskRow>(sql, ...p).map((r) => this.view(r));
+  }
+
+  /** Tasks an agent may claim right now. Recovers expired leases first, so the answer is current. */
+  readyTasks(): TaskView[] {
+    this.reapExpired();
+    return this.listTasks({ status: ['todo'] }).filter((t) => t.ready);
+  }
+
+  events(opts: { taskId?: number; limit?: number; afterId?: number } = {}): EventView[] {
+    const where: string[] = [];
+    const p: Param[] = [];
+    if (opts.taskId !== undefined) {
+      where.push('task_id = ?');
+      p.push(opts.taskId);
+    }
+    if (opts.afterId !== undefined) {
+      where.push('id > ?');
+      p.push(opts.afterId);
+    }
+    p.push(opts.limit ?? 50);
+    const rows = this.all<{ id: number; ts: number; task_id: number | null; actor: string; type: string; payload: string }>(
+      `SELECT * FROM event ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`,
+      ...p,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      ts: r.ts,
+      taskId: r.task_id,
+      actor: r.actor,
+      type: r.type,
+      payload: JSON.parse(r.payload) as Record<string, unknown>,
+    }));
+  }
+
+  agents(): AgentView[] {
+    const rows = this.all<{ id: string; provider: string; worktree: string | null; last_seen: number }>(
+      'SELECT id, provider, worktree, last_seen FROM agent ORDER BY last_seen DESC',
+    );
+    return rows.map((a) => ({
+      id: a.id,
+      provider: a.provider,
+      worktree: a.worktree,
+      lastSeen: a.last_seen,
+      activeTasks: this.all<{ task_id: number }>(
+        'SELECT task_id FROM claim WHERE agent_id = ? AND released_at IS NULL ORDER BY task_id',
+        a.id,
+      ).map((c) => c.task_id),
+    }));
+  }
+
+  /** Tasks this agent holds right now, including ones whose lease ran out but nobody took over. */
+  heldBy(agentId: string): TaskView[] {
+    return this.all<{ task_id: number }>(
+      'SELECT task_id FROM claim WHERE agent_id = ? AND released_at IS NULL ORDER BY task_id',
+      agentId,
+    ).map((r) => this.getTask(r.task_id));
+  }
+
+  /** Counts work items only: a container cannot be finished by itself, so it is not counted. */
+  summary(): Summary {
+    const views = this.listTasks();
+    const leaves = views.filter((v) => !v.isContainer);
+    const byStatus: Record<string, number> = {};
+    for (const v of leaves) byStatus[v.effectiveStatus] = (byStatus[v.effectiveStatus] ?? 0) + 1;
+    return {
+      total: leaves.length,
+      containers: views.length - leaves.length,
+      byStatus,
+      ready: views.filter((v) => v.ready).length,
+      stale: views.filter((v) => v.stale).length,
+      activeAgents: new Set(views.flatMap((v) => (v.claim ? [v.claim.agentId] : []))).size,
+    };
+  }
+
+  /** Changes whenever another connection commits. Lets a UI poll cheaply. */
+  dataVersion(): number {
+    return (this.one<{ data_version: number }>('PRAGMA data_version') ?? { data_version: 0 }).data_version;
+  }
+
+  // ------------------------------------------------------------------- claims
+
+  private scopeConflicts(taskId: number, mine: string[]) {
+    if (mine.length === 0) return [];
+    const held = this.all<{ task_id: number; agent_id: string; pattern: string }>(
+      `SELECT c.task_id, c.agent_id, s.pattern
+         FROM claim_scope s JOIN claim c ON c.id = s.claim_id
+        WHERE c.released_at IS NULL AND c.task_id <> ?`,
+      taskId,
+    );
+    const conflicts: Array<{ taskId: number; heldBy: string; theirs: string; mine: string }> = [];
+    for (const h of held) {
+      for (const m of mine) {
+        if (scopesOverlap(h.pattern, m)) conflicts.push({ taskId: h.task_id, heldBy: h.agent_id, theirs: h.pattern, mine: m });
+      }
+    }
+    return conflicts;
+  }
+
+  /**
+   * Take a task. All checks and the write happen under one write lock, so when several
+   * processes race for the same task exactly one wins and the rest get a clear error.
+   */
+  claimTask(actor: Actor, taskId: number, opts: ClaimOptions = {}): ClaimResult {
+    assertCan(actor, 'task.claim');
+    const leaseSec = opts.leaseSec ?? this.defaultLeaseSec;
+    if (!Number.isInteger(leaseSec) || leaseSec < 1 || leaseSec > MAX_LEASE_SEC) {
+      throw new OpenTaskError('E_INVALID_INPUT', `lease must be between 1 second and ${MAX_LEASE_SEC} seconds`);
+    }
+
+    return this.tx(() => {
+      this.reapInTx();
+      const row = this.row(taskId);
+
+      const existing = this.activeClaim(taskId);
+      if (existing) {
+        throw new OpenTaskError('E_CLAIMED', `task ${taskId} is already claimed by ${existing.agent_id}`, {
+          taskId,
+          heldBy: existing.agent_id,
+          leaseExpiresAt: existing.lease_expires_at,
+        });
+      }
+      if (row.status !== 'todo') {
+        throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} is ${row.status}; only todo tasks can be claimed`, {
+          taskId,
+          status: row.status,
+        });
+      }
+      if (this.children(row).length > 0) {
+        throw new OpenTaskError('E_CONTAINER', `task ${taskId} has subtasks; claim one of them instead`, { taskId });
+      }
+      const waitingOn = this.depsOf(taskId).filter((d) => !this.effectiveDone(d));
+      if (waitingOn.length > 0) {
+        throw new OpenTaskError('E_NOT_READY', `task ${taskId} is waiting on ${waitingOn.map((d) => `#${d}`).join(', ')}`, {
+          taskId,
+          waitingOn,
+        });
+      }
+      if (actor.kind === 'agent' && row.assignee_hint && !matchesHint(row.assignee_hint, actor)) {
+        throw new OpenTaskError('E_NOT_ASSIGNED', `task ${taskId} is reserved for ${row.assignee_hint}`, {
+          taskId,
+          assignee: row.assignee_hint,
+        });
+      }
+
+      const contract: Contract = parseContract(JSON.parse(row.contract));
+      const files = [...new Set((opts.files ?? contract.scope.files).map(normalizePattern))];
+      const conflicts = this.scopeConflicts(taskId, files);
+      if (conflicts.length > 0) {
+        throw new OpenTaskError(
+          'E_SCOPE_CONFLICT',
+          `those files overlap with work in progress on task ${conflicts.map((c) => `#${c.taskId}`).join(', ')}`,
+          { taskId, conflicts },
+        );
+      }
+
+      const previousRow = this.one<ClaimRow>(
+        'SELECT * FROM claim WHERE task_id = ? AND released_at IS NOT NULL ORDER BY id DESC LIMIT 1',
+        taskId,
+      );
+      const epoch = (this.one<{ e: number }>('SELECT COALESCE(MAX(epoch), 0) + 1 AS e FROM claim WHERE task_id = ?', taskId)?.e) ?? 1;
+      const now = this.clock.now();
+      this.upsertAgent(actor, opts.worktree);
+      const { id: claimId } = this.run(
+        `INSERT INTO claim (task_id, agent_id, epoch, acquired_at, lease_sec, lease_expires_at,
+                            last_touch_at, seen_contract_version, worktree)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        taskId,
+        actor.id,
+        epoch,
+        now,
+        leaseSec,
+        now + leaseSec,
+        now,
+        row.contract_version,
+        opts.worktree ?? null,
+      );
+      for (const f of files) this.run('INSERT INTO claim_scope (claim_id, pattern) VALUES (?, ?)', claimId, f);
+      this.setStatus(row, 'in_progress');
+      this.event(actor, 'claim.acquired', taskId, { claimId, epoch, files, leaseSec });
+
+      const previous: PreviousClaim | null = previousRow
+        ? {
+            agentId: previousRow.agent_id,
+            epoch: previousRow.epoch,
+            releasedAt: previousRow.released_at ?? 0,
+            reason: previousRow.release_reason,
+            worktree: previousRow.worktree,
+          }
+        : null;
+
+      const claim = this.activeClaim(taskId);
+      if (!claim) throw new OpenTaskError('E_INTERNAL', 'claim vanished inside its own transaction');
+      return {
+        claim: this.claimView(claim),
+        task: this.view(this.row(taskId)),
+        previous,
+        warnings: files.length === 0 ? ['no_file_scope'] : [],
+      };
+    });
+  }
+
+  /** Renew the lease. The holder calls this (directly or through `addNote`) while it works. */
+  touch(actor: Actor, taskId: number): TouchResult {
+    return this.tx(() => {
+      const claim = this.ownedClaim(actor, taskId);
+      assertCan(actor, 'task.touch', { ownsClaim: true });
+      return this.renew(claim, this.row(taskId), actor);
+    });
+  }
+
+  /** Progress note. Also renews the lease when the actor holds the claim. */
+  addNote(actor: Actor, taskId: number, text: string): TouchResult | null {
+    if (!text.trim()) throw new OpenTaskError('E_INVALID_INPUT', 'a note cannot be empty');
+    return this.tx(() => {
+      const row = this.row(taskId);
+      const claim = this.activeClaim(taskId);
+      const holds = claim?.agent_id === actor.id;
+      if (actor.kind === 'agent' && !holds) {
+        throw new OpenTaskError('E_NOT_OWNER', `you do not hold a claim on task ${taskId}`, { taskId });
+      }
+      this.event(actor, 'task.note', taskId, { text });
+      return claim && holds ? this.renew(claim, row, actor) : null;
+    });
+  }
+
+  releaseTask(actor: Actor, taskId: number, opts: { reason?: string } = {}): TaskView {
+    return this.tx(() => {
+      const row = this.row(taskId);
+      const claim = this.activeClaim(taskId);
+      if (!claim) throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} has no active claim`, { taskId });
+      const own = claim.agent_id === actor.id;
+      if (!own && actor.kind === 'agent') {
+        throw new OpenTaskError('E_NOT_OWNER', `task ${taskId} is held by ${claim.agent_id}`, { taskId, heldBy: claim.agent_id });
+      }
+      assertCan(actor, own ? 'task.release' : 'claim.force_release', { ownsClaim: own });
+      this.endClaim(claim, own ? 'released' : 'reassigned');
+      this.setStatus(row, 'todo');
+      this.event(actor, 'claim.released', taskId, { reason: opts.reason ?? null, forced: !own, heldBy: claim.agent_id });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  blockTask(actor: Actor, taskId: number, reason: string): TaskView {
+    if (!reason.trim()) throw new OpenTaskError('E_INVALID_INPUT', 'say what is blocking the task');
+    return this.tx(() => {
+      const row = this.row(taskId);
+      const claim = this.activeClaim(taskId);
+      if (claim) {
+        const own = claim.agent_id === actor.id;
+        if (!own && actor.kind === 'agent') {
+          throw new OpenTaskError('E_NOT_OWNER', `task ${taskId} is held by ${claim.agent_id}`, { taskId, heldBy: claim.agent_id });
+        }
+        assertCan(actor, 'task.block', { ownsClaim: own });
+        this.endClaim(claim, 'blocked');
+      } else {
+        assertCan(actor, 'task.block', { ownsClaim: false });
+      }
+      this.setStatus(row, 'blocked', reason.trim());
+      this.event(actor, 'task.blocked', taskId, { reason: reason.trim() });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  unblockTask(actor: Actor, taskId: number): TaskView {
+    assertCan(actor, 'task.unblock');
+    return this.tx(() => {
+      const row = this.row(taskId);
+      this.setStatus(row, 'todo');
+      this.event(actor, 'task.unblocked', taskId, {});
+      return this.view(this.row(taskId));
+    });
+  }
+
+  /**
+   * The holder hands the work over for review. Evidence capture and the verify command
+   * arrive in milestone V0.4; until then the event records `evidence: "none"`.
+   */
+  submitTask(actor: Actor, taskId: number, opts: { summary?: string } = {}): TaskView {
+    return this.tx(() => {
+      const row = this.row(taskId);
+      const claim = this.ownedClaim(actor, taskId);
+      assertCan(actor, 'task.submit', { ownsClaim: true });
+      this.endClaim(claim, 'submitted');
+      this.setStatus(row, 'review');
+      this.event(actor, 'task.submitted', taskId, { summary: opts.summary ?? null, evidence: 'none' });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  /** Human decision on a task in review. Approve makes it done. Reject sends it back to the queue. */
+  reviewTask(actor: Actor, taskId: number, decision: 'approve' | 'reject', comment?: string): TaskView {
+    assertCan(actor, 'task.review');
+    return this.tx(() => {
+      const row = this.row(taskId);
+      if (row.status !== 'review') {
+        throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} is ${row.status}, not in review`, { taskId });
+      }
+      this.setStatus(row, decision === 'approve' ? 'done' : 'todo');
+      this.event(actor, 'task.reviewed', taskId, { decision, comment: comment ?? null });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  // ------------------------------------------------------------------- reaper
+
+  private reapInTx(): ReapedClaim[] {
+    const now = this.clock.now();
+    const expired = this.all<ClaimRow>('SELECT * FROM claim WHERE released_at IS NULL AND lease_expires_at <= ?', now);
+    const reaped: ReapedClaim[] = [];
+    for (const c of expired) {
+      this.endClaim(c, 'expired');
+      const task = this.row(c.task_id);
+      if (task.status === 'in_progress') this.setStatus(task, 'todo');
+      this.event(SYSTEM, 'claim.expired', c.task_id, {
+        agent: c.agent_id,
+        epoch: c.epoch,
+        worktree: c.worktree,
+        leaseExpiredAt: c.lease_expires_at,
+      });
+      reaped.push({ taskId: c.task_id, agentId: c.agent_id, epoch: c.epoch });
+    }
+    return reaped;
+  }
+
+  /**
+   * Return tasks whose lease ran out to the queue. There is no background process:
+   * this runs at the start of every claim and every read of the ready queue.
+   * A slow agent is only displaced when somebody else actually wants its task.
+   */
+  reapExpired(): ReapedClaim[] {
+    const due = this.one<{ x: number }>(
+      'SELECT 1 AS x FROM claim WHERE released_at IS NULL AND lease_expires_at <= ? LIMIT 1',
+      this.clock.now(),
+    );
+    if (!due) return [];
+    return this.tx(() => this.reapInTx());
+  }
+}

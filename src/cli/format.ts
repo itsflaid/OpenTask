@@ -1,0 +1,207 @@
+import { Chalk, type ChalkInstance } from 'chalk';
+import type { EventView, TaskView } from '../core/index.js';
+import { agentColor, getTheme } from '../theme/index.js';
+import { getSymbols, type Display } from '../theme/symbols.js';
+
+export interface Style {
+  fg: ChalkInstance;
+  dim: ChalkInstance;
+  muted: ChalkInstance;
+  accent: ChalkInstance;
+  info: ChalkInstance;
+  ok: ChalkInstance;
+  warn: ChalkInstance;
+  err: ChalkInstance;
+  bold: ChalkInstance;
+  agent(id: string): ChalkInstance;
+}
+
+export function makeStyle(env: NodeJS.ProcessEnv = process.env): Style {
+  const theme = getTheme();
+  const c = env.NO_COLOR ? new Chalk({ level: 0 }) : new Chalk();
+  return {
+    fg: c.hex(theme.fg),
+    dim: c.hex(theme.dim),
+    muted: c.hex(theme.muted),
+    accent: c.hex(theme.accent),
+    info: c.hex(theme.info),
+    ok: c.hex(theme.ok),
+    warn: c.hex(theme.warn),
+    err: c.hex(theme.err),
+    bold: c.bold,
+    agent: (id: string) => c.hex(agentColor(theme, id)),
+  };
+}
+
+export const ref = (id: number): string => `OT-${id}`;
+
+export function fmtDuration(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const m = Math.floor(s / 60);
+  if (m >= 60) return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`;
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function fmtClock(ts: number): string {
+  const d = new Date(ts * 1000);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function displayOf(v: TaskView): Display {
+  const s = v.effectiveStatus;
+  if (s === 'todo') return v.ready ? 'ready' : 'waiting';
+  if (s === 'in_progress') return v.stale ? 'stale' : 'progress';
+  return s;
+}
+
+function colorOf(st: Style, d: Display): ChalkInstance {
+  switch (d) {
+    case 'ready':
+      return st.accent;
+    case 'progress':
+      return st.info;
+    case 'stale':
+    case 'review':
+      return st.warn;
+    case 'blocked':
+      return st.err;
+    case 'done':
+      return st.ok;
+    default:
+      return st.muted;
+  }
+}
+
+export function glyph(v: TaskView, st: Style = makeStyle()): string {
+  const d = displayOf(v);
+  return colorOf(st, d)(getSymbols().status[d]);
+}
+
+function meta(v: TaskView, now: number, st: Style): string {
+  const parts: string[] = [];
+  if (v.priority <= 1) parts.push((v.priority === 0 ? st.err : st.warn)(`p${v.priority}`));
+  if (v.progress) parts.push(st.dim(`${v.progress.done}/${v.progress.total}`));
+  if (v.claim) {
+    const left = v.claim.leaseExpiresAt - now;
+    const lease = left <= 0 ? st.warn('lease expired') : st.muted(fmtDuration(left));
+    parts.push(`${st.agent(v.claim.agentId)(v.claim.agentId)} ${lease}`);
+  } else if (v.assigneeHint) {
+    parts.push(st.muted(`→ ${v.assigneeHint}`));
+  }
+  if (v.status === 'todo' && !v.isContainer && v.waitingOn.length > 0) {
+    parts.push(st.muted(`← ${v.waitingOn.map(ref).join(' ')}`));
+  }
+  if (v.status === 'blocked' && v.blockedReason) parts.push(st.err(v.blockedReason));
+  return parts.length ? '  ' + parts.join('  ') : '';
+}
+
+export function renderTaskLine(v: TaskView, now: number, st: Style = makeStyle()): string {
+  const title = v.effectiveStatus === 'done' || v.effectiveStatus === 'cancelled' ? st.muted(v.title) : st.fg(v.title);
+  return `${glyph(v, st)} ${st.muted(ref(v.id))} ${title}${meta(v, now, st)}`;
+}
+
+export function renderTree(views: TaskView[], now: number, st: Style = makeStyle()): string {
+  const S = getSymbols();
+  const present = new Set(views.map((v) => v.id));
+  const byParent = new Map<number | null, TaskView[]>();
+  for (const v of views) {
+    const key = v.parentId !== null && present.has(v.parentId) ? v.parentId : null;
+    const list = byParent.get(key) ?? [];
+    list.push(v);
+    byParent.set(key, list);
+  }
+  const lines: string[] = [];
+  const walk = (parent: number | null, prefix: string): void => {
+    const kids = byParent.get(parent) ?? [];
+    kids.forEach((v, i) => {
+      const last = i === kids.length - 1;
+      const branch = parent === null ? '' : last ? S.last : S.branch;
+      lines.push(prefix + st.muted(branch) + renderTaskLine(v, now, st));
+      const next = parent === null ? '  ' : prefix + (last ? '   ' : S.pipe + '  ');
+      walk(v.id, next);
+    });
+  };
+  walk(null, '');
+  return lines.join('\n');
+}
+
+export function renderBar(done: number, total: number, width = 12, st: Style = makeStyle()): string {
+  const S = getSymbols();
+  const filled = total === 0 ? 0 : Math.round((width * done) / total);
+  return st.ok(S.bar.filled.repeat(filled)) + st.muted(S.bar.empty.repeat(width - filled));
+}
+
+export function eventSummary(e: EventView): string {
+  const p = e.payload;
+  const s = (k: string): string => (typeof p[k] === 'string' ? (p[k] as string) : '');
+  switch (e.type) {
+    case 'task.created':
+      return `created "${s('title')}" (${s('status')})`;
+    case 'claim.acquired':
+      return `claimed, epoch ${String(p.epoch)}${Array.isArray(p.files) && p.files.length ? `, files ${(p.files as string[]).join(' ')}` : ''}`;
+    case 'claim.expired':
+      return `lease of ${s('agent')} expired, task back in the queue`;
+    case 'claim.released':
+      return `released${p.forced ? ' by force' : ''}${s('reason') ? `: ${s('reason')}` : ''}`;
+    case 'task.note':
+      return s('text');
+    case 'task.submitted':
+      return `submitted for review${s('summary') ? `: ${s('summary')}` : ''}`;
+    case 'task.reviewed':
+      return `${s('decision') === 'approve' ? 'approved' : 'sent back'}${s('comment') ? `: ${s('comment')}` : ''}`;
+    case 'task.blocked':
+      return `blocked: ${s('reason')}`;
+    case 'task.unblocked':
+      return 'unblocked';
+    case 'task.approved':
+      return 'approved, now open for agents';
+    case 'task.cancelled':
+      return 'cancelled';
+    case 'task.reopened':
+      return `reopened from ${s('from')}`;
+    case 'task.updated':
+      return `edited ${Array.isArray(p.changed) ? (p.changed as string[]).join(', ') : ''}`.trim();
+    case 'dependency.added':
+      return `now waits for ${typeof p.dependsOn === 'number' ? ref(p.dependsOn) : 'another task'}`;
+    case 'dependency.removed':
+      return `no longer waits for ${typeof p.dependsOn === 'number' ? ref(p.dependsOn) : 'another task'}`;
+    default:
+      return e.type;
+  }
+}
+
+export function renderEvents(events: EventView[], st: Style = makeStyle()): string {
+  return events
+    .map((e) => {
+      const who = e.actor.startsWith('agent:') ? st.agent(e.actor.slice(6))(e.actor.slice(6)) : st.dim(e.actor);
+      const task = e.taskId === null ? '' : ` ${st.muted(ref(e.taskId))}`;
+      return `${st.muted(fmtClock(e.ts))}  ${who}${task}  ${st.dim(eventSummary(e))}`;
+    })
+    .join('\n');
+}
+
+export function renderTask(v: TaskView, events: EventView[], now: number, st: Style = makeStyle()): string {
+  const out: string[] = [];
+  out.push(`${glyph(v, st)} ${st.bold(`${ref(v.id)}  ${v.title}`)}  ${st.muted(`[${displayOf(v)}]`)}`);
+  const kv = (k: string, val: string): void => void out.push(`  ${st.muted(k.padEnd(10))}${val}`);
+  if (v.description) kv('about', v.description);
+  if (v.contract.objective) kv('objective', v.contract.objective);
+  kv('priority', `p${v.priority}`);
+  if (v.dependsOn.length) kv('needs', v.dependsOn.map((d) => (v.waitingOn.includes(d) ? st.warn(ref(d)) : st.ok(ref(d)))).join(' '));
+  if (v.contract.scope.files.length) kv('files', v.contract.scope.files.join(' '));
+  if (v.verifyCmd) kv('verify', `$ ${v.verifyCmd}`);
+  if (v.claim) {
+    const left = v.claim.leaseExpiresAt - now;
+    kv('held by', `${st.agent(v.claim.agentId)(v.claim.agentId)}  epoch ${v.claim.epoch}  ${left <= 0 ? st.warn('lease expired') : `lease ${fmtDuration(left)}`}`);
+  }
+  if (v.blockedReason) kv('blocked', st.err(v.blockedReason));
+  if (v.contract.acceptance.length) {
+    out.push(`  ${st.muted('acceptance')}`);
+    for (const a of v.contract.acceptance) out.push(`    ${st.muted('○')} ${a}`);
+  }
+  if (events.length) {
+    out.push('', `  ${st.muted('recent')}`);
+    out.push(...renderEvents(events, st).split('\n').map((l) => '    ' + l));
+  }
+  return out.join('\n');
+}
