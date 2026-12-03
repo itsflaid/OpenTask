@@ -18,7 +18,9 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - `opentask agent mine` to find the tasks you hold after a restart or context reset, and `opentask agent --as <name>` to set identity when the environment does not carry it.
 - `opentask list` counts work items only; containers are not counted in progress.
 - Tests, including a multi-process claim race.
+- Windows support for the test suite: `node:fs` temp directories, closed SQLite handles, and LF enforced with `.gitattributes`.
+- `opentask mcp`: a stdio MCP server exposing the nine agent tools over the same engine, with Zod-validated inputs, `E_*` errors and identity only from `OPENTASK_AGENT`. Backed by `@modelcontextprotocol/sdk` (ADR 0011).
 
 ### Not yet implemented
 
-MCP server (V0.2), structured handoff and markdown export (V0.3), verify command runner and evidence (V0.4), TUI board (V0.5). See `docs/ROADMAP.md`.
+Structured handoff and markdown export (V0.3), verify command runner and evidence (V0.4), TUI board (V0.5). See `docs/ROADMAP.md`.

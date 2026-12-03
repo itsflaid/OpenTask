@@ -27,7 +27,7 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Atomic claims, leases, recovery of abandoned work, file scopes | working, tested across real processes |
 | Human and agent permissions, draft proposals, review gate | working |
 | `opentask init` (AGENTS.md block, agent skills) | working |
-| MCP server | planned, V0.2 |
+| MCP server (`opentask mcp`, nine agent tools) | working |
 | Structured handoff, markdown export | planned, V0.3 |
 | Running the verify command and keeping evidence | planned, V0.4 |
 | Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
@@ -107,6 +107,8 @@ Human (run these in your own terminal):
 
 Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
 
+MCP: `opentask mcp` starts a stdio server that exposes the same nine agent commands, with identity taken from `OPENTASK_AGENT` (see `docs/MCP-SPEC.md`).
+
 Environment: `OPENTASK_AGENT` (agent name, set when launching the agent), `OPENTASK_DB` (database path), `NO_COLOR`, `OPENTASK_ASCII`.
 
 ## Agent skills
@@ -138,7 +140,7 @@ Design documents are in Indonesian, with English technical terms.
 | `docs/COORDINATION.md` | Identity, claims, leases, scopes, handoff, failure scenarios |
 | `docs/PERMISSIONS.md` | Who may do what, and the limits of the guard |
 | `docs/DESIGN-TUI.md` | Theme and TUI design (preview: `docs/preview/opentask-tui.html`) |
-| `docs/MCP-SPEC.md` | Planned MCP server |
+| `docs/MCP-SPEC.md` | MCP server (nine agent tools over stdio) |
 | `docs/AGENT-SETUP.md` | Setting up each agent |
 | `docs/DEV-WORKFLOW.md` | Instructions for agents developing OpenTask with OpenTask, and the human setup |
 | `docs/ROADMAP.md`, `docs/adr/` | Plan and decisions |

@@ -14,3 +14,4 @@ Satu berkas per keputusan yang sulit dibalik atau yang akan ditanyakan orang nan
 | [0008](0008-advisory-file-scope.md) | File scope advisory, isolasi lewat worktree | Diterima |
 | [0009](0009-declared-identity.md) | Identitas dideklarasikan; guard bukan keamanan | Diterima |
 | [0010](0010-skills-two-folders.md) | Skills dipasang ke dua folder | Diterima |
+| [0011](0011-mcp-sdk.md) | MCP server memakai SDK resmi `@modelcontextprotocol/sdk` | Diterima |
