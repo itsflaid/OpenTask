@@ -22,7 +22,7 @@ Sembilan masalah dari brief awal, dipetakan ke mekanisme yang dipakai.
 | 4 | Mengerjakan task yang masih menunggu | `ready` dihitung dari dependency; claim ditolak `E_NOT_READY` | ada |
 | 5 | Asumsi teknis berbeda antar agent | Task contract + `contract_version` + flag `contractChanged` | ada (dasar) |
 | 6 | Kerja ganda | Satu claim aktif per task, dijaga constraint database | ada |
-| 7 | Klaim selesai tanpa bukti | Hanya manusia yang bisa `done`; evidence otomatis menyusul | sebagian (V0.4) |
+| 7 | Klaim selesai tanpa bukti | Hanya manusia yang bisa `done`; `submit` menjalankan verify dan menyimpan evidence (V0.4) | terpenuhi |
 | 8 | Agent crash/timeout | Lease + recovery lazy | ada |
 | 9 | Manusia sulit memantau | `list`, `log`, `agents` sekarang; TUI di V0.5 | sebagian |
 
@@ -42,7 +42,7 @@ Ruang ini sudah ramai (Beads, aitk, dibs, Forge, dan lainnya; lihat `docs/ANALIS
 
 1. **State netral lintas vendor.** Todo bawaan tiap agent terkunci pada agent itu.
 2. **Claim terpadu.** Task + file scope + lease + worktree dalam satu objek, bukan tiga tool terpisah.
-3. **Verifikasi oleh sistem dan manusia.** Agent tidak menilai dirinya sendiri. (Runner untuk verify command: V0.4.)
+3. **Verifikasi oleh sistem dan manusia.** Agent tidak menilai dirinya sendiri; `submit` menjalankan `verify_cmd` dan menyimpan evidence, tetapi hanya manusia yang `approve`.
 4. **Handoff dan recovery sebagai fitur utama**, bukan efek samping.
 
 OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework yang menjalankan agent secara otonom.
@@ -59,7 +59,7 @@ OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework
 
 **Masuk:** hierarki task, dependency, status dengan aturan transisi, claim atomik, lease dan recovery, file scope, contract, event log, permission human/agent/system, CLI (human + agent), `init` (AGENTS.md + skills), tema Catppuccin Mocha.
 
-**Menyusul (urutan di roadmap):** runner verify command beserta evidence, TUI.
+**Menyusul (urutan di roadmap):** TUI.
 
 **Tidak masuk MVP:** web dashboard, cloud sync, auto-dispatch agent, koordinasi lintas mesin, autentikasi, multi-project dalam satu database.
 
@@ -83,7 +83,7 @@ OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework
 | F14 | `init`: blok AGENTS.md idempoten + skills ke `.claude/skills` dan `.agents/skills` | ada |
 | F15 | MCP server | ada (V0.2) |
 | F16 | Handoff terstruktur, export/import markdown | ada (V0.3) |
-| F17 | Jalankan verify command, simpan evidence, gate sebelum review | V0.4 |
+| F17 | Jalankan verify command, simpan evidence, gate sebelum review | ada (V0.4, ADR 0012) |
 | F18 | TUI | V0.5 |
 
 ## 8. Alur contoh: Authentication System
@@ -113,7 +113,7 @@ Sembilan kriteria dari brief, dengan bukti yang ada sekarang.
 | Agent dapat handoff | `agent handoff` + handoff di claim/`show` + `contractDiff`; `tests/handoff.test.ts` | terpenuhi |
 | Human memantau dan mengontrol dari TUI | `list`, `log`, `agents` di CLI | **sebagian**: TUI di V0.5 |
 | Sistem mendeteksi task yang ditinggalkan | Lease habis → `stale`, di-reap saat claim/`ready` | terpenuhi (deteksi pasif, tanpa notifikasi) |
-| Human memeriksa hasil sebelum done | status `review`, hanya human yang approve | terpenuhi; bukti otomatis di V0.4 |
+| Human memeriksa hasil sebelum done | status `review`, hanya human yang approve; evidence verifikasi tersimpan untuk membantu | terpenuhi |
 
 ## 10. Keputusan yang berbeda dari brief
 
@@ -135,4 +135,4 @@ Sembilan kriteria dari brief, dengan bukti yang ada sekarang.
 - **File scope bersifat advisory.** Agent yang mengabaikannya tetap bisa mengedit file lain. Isolasi sebenarnya datang dari worktree per agent; hook git opsional ada di daftar ide.
 - **Agent harus mau memakai tool-nya.** Semua mekanisme bergantung pada instruksi di `AGENTS.md`/skill yang dipatuhi agent. Perlu diukur di pemakaian nyata.
 - **Sudah diuji di Windows** (satu mesin: Node 26, git 2.47). macOS dan filesystem jaringan belum; WAL tidak aman di filesystem jaringan.
-- Pertanyaan terbuka: apakah evidence (V0.4) harus memblokir `submit` secara default, atau hanya dicatat?
+- Keputusan (ADR 0012): verifikasi gagal memblokir `submit` secara default; bisa dimatikan (`--no-verify`, `verifyGate: false`) dan dicatat sebagai `skipped`. Keputusan akhir tetap human.

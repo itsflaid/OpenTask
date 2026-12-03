@@ -23,7 +23,7 @@ Status: **diimplementasikan** (2026-12-03). `src/mcp/index.ts` adalah adapter ti
 | `handoff` | `agent handoff` | `id`, `done?`, `remaining?`, `decisions?`, `watch_out?`, `files?`, `verify?`, `branch?` | handoff tersimpan |
 | `release` | `agent release` | `id`, `message?` | task |
 | `block` | `agent block` | `id`, `reason` | task |
-| `submit` | `agent submit` | `id`, `summary?` | task (status `review`) |
+| `submit` | `agent submit` | `id`, `summary?`, `with_deps?` | task (status `review`, `evidence`); `E_VERIFY_FAILED` if `verify_cmd` fails |
 | `add` | `agent add` | `title`, `parent?`, `after?`, `files?`, `description?`, `accept?` | task draft |
 
 Masukan divalidasi Zod. Kesalahan dikembalikan sebagai hasil tool dengan `isError` dan kode `E_*` yang sama dengan CLI (`docs/COORDINATION.md` bagian 7) sehingga skill yang sama berlaku untuk CLI maupun MCP.
@@ -56,4 +56,5 @@ Terpenuhi (dibuktikan `tests/mcp.test.ts`, memakai `Client` + `StdioClientTransp
 
 - Sepuluh tool berjalan di atas engine; tes memanggil server lewat SDK resmi.
 - Tes bahwa tidak ada tool yang dapat mengubah status ke `done`, `todo` dari `review`, atau `cancelled`.
-- Satu tes yang menjalankan alur claim–note–submit lewat MCP dan memeriksa hasil yang sama dengan CLI.
+- Satu tes yang menjalankan alur claim-note-submit lewat MCP dan memeriksa hasil yang sama dengan CLI.
+- `submit` menjalankan `verify_cmd` (V0.4) dan mengembalikan `E_VERIFY_FAILED` bila gagal; lihat `docs/COORDINATION.md` 6a.

@@ -70,7 +70,7 @@ describe('cli', () => {
   });
 
   it('claim, note, submit, review: the whole loop through the CLI', () => {
-    const add = ot(repo, ['add', 'Auth API', '--files', 'src/api/**', '--verify', 'pnpm test auth', '--json']);
+    const add = ot(repo, ['add', 'Auth API', '--files', 'src/api/**', '--verify', 'node -e "process.exit(0)"', '--json']);
     const id = String((add.json as { id: number }).id);
 
     const claim = ot(wt, ['agent', 'claim', id, '--files', 'src/api/**', '--json'], { OPENTASK_AGENT: 'opencode#1' });

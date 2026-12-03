@@ -22,6 +22,8 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - `opentask mcp`: a stdio MCP server exposing the agent tools over the same engine, with Zod-validated inputs, `E_*` errors and identity only from `OPENTASK_AGENT`. Backed by `@modelcontextprotocol/sdk` (ADR 0011).
 - `opentask doctor`: a read-only diagnosis of the database location and mode, schema version, installed skills, effective identity and active claims, with `--json` and a non-zero exit when something fails.
 - Orphan-claim cleanup: `opentask reap` now also releases active claims whose worktree no longer exists, returning the task to the queue with a `claim.released` event (`reason: worktree_missing`). Agents cannot trigger it.
+- Verify at submit (V0.4, ADR 0012): `submit` runs `verify_cmd` in the holder's worktree and stores evidence (status, exit code, output tail, commit sha) on the task and event. A failing check rejects `submit` with `E_VERIFY_FAILED`; `--no-verify`/`--with-deps`, `verifyGate`, and a `skipped`/`none` state are supported. The human still decides on `review`.
+- `opentask hook install`: optional pre-commit hook (`opentask hook check`) that rejects commits by an agent touching files outside its claim scope; humans always pass.
 - `opentask work <id>`: creates a git worktree and branch, claims the task for the agent that will work there, and prints how to start. If git fails, the claim is released again so no task stays locked.
 - Structured handoff: `opentask agent handoff <id>` (and the MCP `handoff` tool) stores done, remaining, decisions, watch-out, files, verify and branch per claim. It is shown on `agent show` and on the next claim, so a second agent can continue from it alone.
 - Contract snapshot and diff: releasing a claim stores its contract; the next claim reports `contractDiff`, the fields that changed since.
@@ -30,4 +32,4 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 
 ### Not yet implemented
 
-Verify command runner and evidence (V0.4), TUI board (V0.5). See `docs/ROADMAP.md`.
+TUI board (V0.5). See `docs/ROADMAP.md`.

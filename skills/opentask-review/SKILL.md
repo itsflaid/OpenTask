@@ -11,8 +11,8 @@ A task in `review` is waiting for a human decision. You help the human decide. Y
 
 1. **Read the contract.** `opentask show <id>` (or `opentask agent show <id>`). Note the objective, the file scope, the constraints and every acceptance criterion.
 2. **Read what the agent said.** The submit message and notes are in the task's recent events. Treat them as claims to check, not as facts.
-3. **Look at what changed.** Use `git log` and `git diff` limited to the task's file scope. Note any change outside the declared scope. That is the first thing a reviewer wants to know.
-4. **Run the verify command** from the contract, yourself, in the task's worktree. Record the command, the exit status and the last lines of output. Do not rely on the agent's report of a pass.
+3. **Look at what changed.** Use `git log` and `git diff` limited to the task's file scope. Note any change outside the declared scope. That is the first thing a reviewer wants to know. `opentask hook check` reports staged files outside scope; scope stays advisory.
+4. **Read the stored evidence.** `opentask show <id>` shows `evidence`: the verify command, exit code, commit sha and last output captured at submit. Treat it as support, not proof. **Still run the verify command yourself** in the task's worktree. Record the command, the exit status and the last lines of output. Do not rely on the agent's report of a pass.
 5. **Check each acceptance criterion** against the code or the test output. For each one write: met, not met, or cannot tell, and the evidence.
 6. **Look for what the criteria do not cover**: missing error handling, secrets in the diff, tests that cannot fail, deleted tests, TODOs left in.
 

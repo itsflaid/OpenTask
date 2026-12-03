@@ -10,14 +10,14 @@ Salah satu masalah inti: agent mengklaim selesai tanpa bukti. Kepercayaan pada l
 
 - Agent hanya dapat `submit`, yang memindahkan task ke `review`.
 - Hanya manusia yang dapat `review approve` (→ `done`) atau `reject` (→ `todo`).
-- V0.4 menambahkan runner untuk `verify_cmd` dan evidence tersimpan sebagai pendukung keputusan manusia, bukan penggantinya.
-- Sekarang `submit` mencatat `evidence: "none"` secara eksplisit.
+- V0.4 menambahkan runner untuk `verify_cmd` dan evidence tersimpan sebagai pendukung keputusan manusia, bukan penggantinya. Lihat ADR 0012.
+- Sebelum V0.4, `submit` mencatat `evidence: "none"` secara eksplisit.
 
 ## Konsekuensi
 
 - Agent tidak dapat menutup pekerjaannya sendiri, dan itu terlihat di log.
 - Manusia menjadi titik kemacetan; bukti otomatis (V0.4) dan skill `opentask-review` mengurangi beban memeriksa.
-- Pertanyaan terbuka: apakah verifikasi yang gagal harus menolak `submit` secara default.
+- Pertanyaan terjawab (ADR 0012): verifikasi yang gagal menolak `submit` secara default.
 
 ## Alternatif
 

@@ -1,5 +1,5 @@
 import { Chalk, type ChalkInstance } from 'chalk';
-import type { EventView, HandoffView, TaskView } from '../core/index.js';
+import type { EventView, Evidence, HandoffView, TaskView } from '../core/index.js';
 import { agentColor, getTheme } from '../theme/index.js';
 import { getSymbols, type Display } from '../theme/symbols.js';
 
@@ -195,6 +195,33 @@ export function renderHandoff(h: HandoffView, st: Style = makeStyle()): string[]
   return out;
 }
 
+export function evidenceSummary(e: Evidence): string {
+  const n = e.runs.length;
+  return `${e.status}${n ? ` · ${n} command${n === 1 ? '' : 's'}` : ''}`;
+}
+
+/** Render verify evidence: one line per command, and the end of output for failures. */
+export function renderEvidence(e: Evidence, st: Style = makeStyle(), ownId?: number, maxTailLines = 12): string[] {
+  if (e.runs.length === 0) return [e.status];
+  const out: string[] = [];
+  for (const r of e.runs) {
+    const ok = r.exitCode === 0 && !r.timedOut;
+    const mark = ok ? st.ok('✓') : st.err('✗');
+    const label = ownId !== undefined && r.taskId !== ownId ? `${st.muted(ref(r.taskId))} ` : '';
+    const meta = [
+      `exit ${r.exitCode ?? 'killed'}`,
+      `${(r.durationMs / 1000).toFixed(1)}s`,
+      ...(r.sha ? [r.sha.slice(0, 7)] : []),
+    ].join(' · ');
+    out.push(`${mark} ${label}${r.cmd}  ${st.muted(meta)}`);
+    if (!ok && r.tail) {
+      const lines = r.tail.split('\n').slice(-maxTailLines);
+      for (const line of lines) out.push(`    ${st.muted(line)}`);
+    }
+  }
+  return out;
+}
+
 export function renderTask(v: TaskView, events: EventView[], now: number, st: Style = makeStyle()): string {
   const out: string[] = [];
   out.push(`${glyph(v, st)} ${st.bold(`${ref(v.id)}  ${v.title}`)}  ${st.muted(`[${displayOf(v)}]`)}`);
@@ -205,6 +232,12 @@ export function renderTask(v: TaskView, events: EventView[], now: number, st: St
   if (v.dependsOn.length) kv('needs', v.dependsOn.map((d) => (v.waitingOn.includes(d) ? st.warn(ref(d)) : st.ok(ref(d)))).join(' '));
   if (v.contract.scope.files.length) kv('files', v.contract.scope.files.join(' '));
   if (v.verifyCmd) kv('verify', `$ ${v.verifyCmd}`);
+  if (v.evidence) {
+    const status = v.evidence.status === 'passed' ? st.ok(v.evidence.status) : v.evidence.status === 'failed' ? st.err(v.evidence.status) : st.muted(v.evidence.status);
+    const n = v.evidence.runs.length;
+    out.push(`  ${st.muted('evidence')} ${status}${n ? `  ${st.muted(`${n} command${n === 1 ? '' : 's'}`)}` : ''}`);
+    out.push(...renderEvidence(v.evidence, st, v.id).map((l) => `    ${l}`));
+  }
   if (v.claim) {
     const left = v.claim.leaseExpiresAt - now;
     kv('held by', `${st.agent(v.claim.agentId)(v.claim.agentId)}  epoch ${v.claim.epoch}  ${left <= 0 ? st.warn('lease expired') : `lease ${fmtDuration(left)}`}`);

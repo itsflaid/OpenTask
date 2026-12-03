@@ -12,7 +12,7 @@ Status: Diterima
 - Deteksi overlap bersifat konservatif: lebih baik false positive daripada false negative.
 - Scope **advisory**: OpenTask tidak membaca filesystem dan tidak mencegah pengeditan di luar scope.
 - Isolasi nyata dianjurkan lewat satu git worktree per agent. Basis data dibagi lewat git common dir sehingga worktree terpisah tetap berkoordinasi.
-- Hook git opsional untuk menolak commit di luar scope direncanakan di V0.4.
+- Hook git opsional untuk menolak commit di luar scope direncanakan di V0.4; diimplementasikan sebagai `opentask hook install` (`opentask hook check`).
 
 ## Konsekuensi
 

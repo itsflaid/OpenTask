@@ -114,4 +114,11 @@ CREATE TABLE handoff (
 CREATE INDEX handoff_task ON handoff(task_id);
 `,
   },
+  {
+    version: 3,
+    name: 'verify_evidence',
+    sql: `
+ALTER TABLE task ADD COLUMN evidence TEXT;
+`,
+  },
 ];

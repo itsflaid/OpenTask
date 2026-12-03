@@ -49,6 +49,8 @@ Jangan mengandalkan `export` di dalam session; banyak harness menjalankan tiap p
 
 Periksa: `opentask agent whoami`.
 
+Bila agent harus tetap di dalam scope claim, `opentask hook install` memasang pre-commit `opentask hook check` (human selalu boleh; hapus berkas hook untuk menonaktifkan).
+
 ## 4. Resep
 
 ### A. Dua OpenCode (OpenCode + OpenCode)

@@ -17,7 +17,10 @@ Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena clai
 - Handoff terstruktur (done, remaining, decisions, watch-out, files, verify, branch) dan snapshot contract saat rilis dengan diff antar epoch (V0.3)
 - Export/import markdown untuk rencana yang terbaca manusia (V0.3)
 - Re-parent task dengan `edit --parent` (V0.3)
-- Tes: 139, termasuk balapan claim lintas proses
+- `verify_cmd` dijalankan di worktree pemegang saat `submit`; evidence (exit code, ujung output, commit sha) disimpan (V0.4)
+- Gate verifikasi: `submit` ditolak bila verifikasi gagal (`E_VERIFY_FAILED`, bisa dimatikan `--no-verify` / `verifyGate`); keputusan akhir tetap human (V0.4)
+- `opentask hook install` + `hook check`: pre-commit opsional menolak commit di luar scope claim (V0.4)
+- Tes: 151, termasuk balapan claim lintas proses
 - `examples/auth-demo.sh`
 
 ## V0.2 — MCP dan alur worktree
@@ -36,12 +39,12 @@ Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena clai
 - ~~Re-parent dan pemindahan task (`edit --parent`)~~ (selesai)
 - **Selesai bila:** agent kedua dapat melanjutkan pekerjaan agent pertama hanya dari handoff, diuji dengan skenario yang dituliskan.
 
-## V0.4 — Verifikasi
+## V0.4 — Verifikasi (selesai)
 
-- Jalankan `verify_cmd` di worktree pemegang saat `submit`; simpan evidence (exit code, ujung output, commit sha)
-- Gate: `submit` ditolak bila verifikasi gagal (dapat dikonfigurasi); keputusan akhir tetap human
-- Integration checkpoint: task yang menunggu beberapa task lain dapat meminta verifikasi gabungan
-- Hook git opsional: tolak commit yang menyentuh file di luar scope claim
+- ~~Jalankan `verify_cmd` di worktree pemegang saat `submit`; simpan evidence (exit code, ujung output, commit sha)~~ (selesai, lihat ADR 0012)
+- ~~Gate: `submit` ditolak bila verifikasi gagal (dapat dikonfigurasi); keputusan akhir tetap human~~ (selesai)
+- ~~Integration checkpoint: task yang menunggu beberapa task lain dapat meminta verifikasi gabungan~~ (selesai; `--with-deps`)
+- ~~Hook git opsional: tolak commit yang menyentuh file di luar scope claim~~ (selesai; `opentask hook install`)
 - **Selesai bila:** agent tidak dapat membawa task ke `review` dengan tes yang gagal.
 
 ## V0.5 — TUI

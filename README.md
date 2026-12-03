@@ -32,7 +32,7 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | `opentask work`: worktree, branch and claim in one step | working |
 | Structured handoff, contract snapshot and diff | working |
 | Markdown export and import of plans | working |
-| Running the verify command and keeping evidence | planned, V0.4 |
+| Running the verify command and keeping evidence | working (V0.4, ADR 0012) |
 | Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
 
 Not yet published to npm. The full test suite passes on Windows (Node 26.13, git 2.47); macOS is untested and there is no CI yet.
@@ -80,7 +80,7 @@ The agents read the instructions that `init` wrote and take it from there:
 opentask agent ready
 opentask agent claim 1 --files "db/**"
 opentask agent note 1 "tables written, migration next"
-opentask agent submit 1 -m "pnpm test db: 14 passed"
+opentask agent submit 1 -m "pnpm test db: 14 passed"   # OpenTask runs `--verify` itself and blocks on failure
 ```
 
 You review from your own terminal:
@@ -96,7 +96,7 @@ A complete scripted run of this flow, with two worktrees: `examples/auth-demo.sh
 - **Tasks** form a tree and can depend on each other. A task is *ready* only when its dependencies are done and nobody holds it. Readiness is computed, never stored.
 - **Claims** are atomic. When several processes race for one task, exactly one wins. A claim carries a **lease** that every progress note renews, and a **file scope** that must not overlap another active claim.
 - **Abandoned work** returns to the queue when its lease runs out. There is no background process: recovery happens when someone claims or reads the queue.
-- **Agents propose, humans decide.** Agents can add drafts, take ready tasks, report progress and blockers, and submit. Only a human approves drafts, accepts or rejects reviews, cancels, reopens, or takes a task away.
+- **Agents propose, humans decide.** Agents can add drafts, take ready tasks, report progress and blockers, and submit. Only a human approves drafts, accepts or rejects reviews, cancels, reopens, or takes a task away. `submit` runs the task's verify command and stores evidence, but a human still decides.
 - **Every change is an event**, so the history of who did what, and what was handed over, is always there.
 
 Details: `docs/ARCHITECTURE.md`, `docs/COORDINATION.md`, `docs/PERMISSIONS.md`.
@@ -116,6 +116,7 @@ Human (run these in your own terminal):
 | `work <id>` | Create a worktree and branch, claim the task, print the next step |
 | `export [id]`, `import <file>` | Move a plan in and out as markdown (import creates drafts unless `--approve`) |
 | `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
+| `hook install`, `hook check` | Optional pre-commit hook rejecting commits outside your claim scope |
 | `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 
 Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `handoff`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.

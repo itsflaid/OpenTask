@@ -17,7 +17,7 @@ Sumber kebenaran adalah fungsi `can()` di `src/core/permissions.ts`; tabel ini a
 | `task.touch`, `task.release`, `task.handoff` | ✓ | hanya pemegang claim | |
 | `task.block` | ✓ | hanya pemegang claim | |
 | `task.unblock` | ✓ | | |
-| `task.submit` | ✓ | hanya pemegang claim | |
+| `task.submit` | ✓ | hanya pemegang claim; menjalankan `verify_cmd`, gagal → `E_VERIFY_FAILED` | |
 | `task.review` (approve/reject) | ✓ | | |
 | `claim.force_release` | ✓ | | |
 | `claim.reap` | | | ✓ |
@@ -58,4 +58,4 @@ Ini adalah keputusan sadar untuk MVP lokal (ADR 0009): memasang autentikasi pada
 - **Permukaan MCP hanya agent** (V0.2): agent yang terhubung lewat MCP tidak memiliki tool approve/cancel sama sekali.
 - Token per-aktor yang disimpan di luar jangkauan agent, bila dibutuhkan.
 - Menjalankan agent sebagai pengguna OS lain, dengan database hanya-baca untuk mereka dan akses tulis lewat satu antarmuka.
-- Hook git yang memeriksa file yang diubah terhadap scope claim.
+- Hook git yang memeriksa file yang diubah terhadap scope claim. **Ada (V0.4):** `opentask hook install` + `opentask hook check`; bukan aksi engine, human selalu lolos, agent harus memegang claim dan file staged harus di dalam scope.

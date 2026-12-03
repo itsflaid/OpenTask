@@ -85,6 +85,22 @@ Mengubah contract atau `verify_cmd` menaikkan `contract_version`. Pemegang claim
 
 Saat claim dirilis, engine menyimpan snapshot contract ke baris claim. Claim berikutnya membandingkan snapshot itu dengan contract sekarang dan menampilkan `contractDiff` (bidang dan baris `+`/`-`/`~`), jadi perubahan yang dibuat setelah rilis tidak hilang begitu saja. Diff kosong pada claim pertama atau bila contract tidak berubah.
 
+## 6a. Verifikasi dan evidence (V0.4)
+
+`submit` tidak mempercayai kata agent. Bila task punya `verify_cmd`, engine menjalankan perintah itu (shell) di **worktree pemegang** sebelum membuka transaksi apa pun, dengan timeout (default 10 menit). **Transaksi database tidak dipegang saat command berjalan.** Saat command selesai, engine memeriksa ulang bahwa claim yang sama masih dipegang; kalau berubah sementara itu, submit gagal dengan `E_NOT_OWNER`.
+
+Evidence disimpan di `task.evidence` (dan di event `task.submitted`): `status` (`passed`/`failed`/`skipped`/`none`), `ranAt`, dan per command: `cmd`, `cwd`, `exitCode`, `timedOut`, `durationMs`, `sha` (commit git saat itu, bila ada), `tail` (ujung output, maks ~2000 karakter).
+
+- **Gate.** Bila verifikasi gagal, `submit` ditolak dengan `E_VERIFY_FAILED`, task tetap `in_progress`, claim tetap dipegang, tidak ada evidence baru tersimpan. Perbaiki dan submit lagi. Gate bisa dimatikan per pemanggil `--no-verify`/`verify: false`, atau global `verifyGate: false`.
+- **Skipped.** `submit --no-verify` mencatat `skipped`. Task tanpa `verify_cmd` mencatat `none`. Keduanya boleh; manusia tetap memutuskan.
+- **Integration checkpoint.** `submit --with-deps` menjalankan `verify_cmd` tiap dependency langsung yang sudah `done` lebih dulu, lalu `verify_cmd` task sendiri. Gabungannya satu evidence; gagal satu saja memblokir. MCP tool `submit` menerima `with_deps`.
+- **Keputusan akhir tetap human.** Evidence mendukung review; `review approve`/`reject` tidak diblokir evidence. Event `task.reviewed` mencatat `evidence`. Skill `opentask-review` tetap menyuruh memeriksa sendiri.
+- **Tidak ada background process.** Command dijalankan sinkron saat submit; tidak ada timer di engine.
+
+## 6b. Hook git opsional
+
+`opentask hook install` menulis `pre-commit` yang menjalankan `opentask hook check`. Untuk **agent**, commit ditolak `E_OUT_OF_SCOPE` bila file yang di-stage tidak ada dalam scope claim yang dipegang di worktree ini, atau bila agent tidak memegang claim apa pun. **Human selalu boleh.** Scope tetap advisory untuk engine; hook ini lapisan tambahan yang bisa dihapus. Refuses menimpa hook yang tidak kami tulis (`--force`). Tidak ada file staged = lolos.
+
 ## 7. Kode error
 
 | Kode | Arti | Respons yang tepat |
@@ -96,6 +112,8 @@ Saat claim dirilis, engine menyimpan snapshot contract ke baris claim. Claim ber
 | `E_NOT_READY` | Dependency belum selesai | Ambil task lain |
 | `E_CLAIMED` | Sudah dipegang agent lain | Ambil task lain |
 | `E_SCOPE_CONFLICT` | File overlap dengan task berjalan | Persempit scope atau ambil task lain |
+| `E_OUT_OF_SCOPE` | File di-stage di luar scope claim (hook git) | Tambahkan ke scope claim atau reset |
+| `E_VERIFY_FAILED` | Verifikasi `verify_cmd` gagal saat `submit` | Perbaiki; submit lagi. `--no-verify` hanya bila yakin |
 | `E_NOT_OWNER` | Bukan pemegang claim (mungkin lease habis) | Berhenti mengedit; `agent mine` |
 | `E_NOT_ASSIGNED` | Task dicadangkan untuk agent lain | Ambil task lain |
 | `E_CYCLE` | Dependency membentuk siklus | Ubah dependency |
