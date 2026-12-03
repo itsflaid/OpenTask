@@ -54,3 +54,63 @@ export function scopesOverlap(a: string, b: string): boolean {
   if (B.fixedDepth !== null && A.minFileDepth > B.fixedDepth) return false;
   return true;
 }
+
+const REGEX_SPECIAL = /[.+^$|()\\]/g;
+
+function escapeRegex(s: string): string {
+  return s.replace(REGEX_SPECIAL, '\\$&').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+}
+
+/** Convert a glob body to regular expression source. `**` crosses directories. */
+function scan(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '*') {
+      if (s[i + 1] === '*') {
+        if (s[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 2;
+        } else {
+          out += '.*';
+          i += 1;
+        }
+      } else {
+        out += '[^/]*';
+      }
+    } else if (c === '?') {
+      out += '[^/]';
+    } else if (c === '{') {
+      const end = s.indexOf('}', i);
+      if (end !== -1) {
+        const alts = s
+          .slice(i + 1, end)
+          .split(',')
+          .map((a) => scan(a.trim()));
+        out += `(?:${alts.join('|')})`;
+        i = end;
+      } else {
+        out += escapeRegex(c ?? '');
+      }
+    } else {
+      out += escapeRegex(c ?? '');
+    }
+  }
+  return out;
+}
+
+function globToRegex(pattern: string): RegExp {
+  return new RegExp(`^${scan(pattern)}$`);
+}
+
+/**
+ * True when `file` (repo-relative) is inside `pattern`. A plain path matches itself and
+ * anything below it, like `normalizePattern`. Conservative for the pre-commit hook:
+ * a false positive blocks a commit, a false negative lets an out-of-scope edit through.
+ */
+export function matchesScope(file: string, pattern: string): boolean {
+  const f = normalizePattern(file);
+  const p = normalizePattern(pattern);
+  if (!GLOB_CHARS.test(p)) return f === p || f.startsWith(`${p}/`);
+  return globToRegex(p).test(f);
+}

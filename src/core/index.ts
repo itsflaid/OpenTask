@@ -1,5 +1,7 @@
 export { Engine } from './engine.js';
-export type { ClaimOptions, CreateTaskInput, EngineOptions, TaskFilter, UpdateTaskInput } from './engine.js';
+export type { ClaimOptions, CreateTaskInput, EngineOptions, SubmitOptions, TaskFilter, UpdateTaskInput } from './engine.js';
+export { defaultVerifyRunner, clipTail, gitSha } from './verify.js';
+export type { VerifyContext, VerifyOutcome, VerifyRunner } from './verify.js';
 export { HUMAN, SYSTEM, agentActor, actorRef } from './actor.js';
 export type { Clock } from '../shared/clock.js';
 export type { Actor, ActorKind } from './actor.js';

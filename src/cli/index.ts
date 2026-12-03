@@ -3,7 +3,7 @@ import { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openDb } from '../db/open.js';
-import { Engine, HUMAN, type Actor, type TaskView } from './runtime.js';
+import { Engine, HUMAN, type Actor, type Evidence, type TaskView } from './runtime.js';
 import { gateHuman } from './guard.js';
 import { resolveAgentActor } from './identity.js';
 import { installSkills, upsertAgentsBlock, type SkillsTarget } from './init.js';
@@ -12,6 +12,7 @@ import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
 import { renderDoctor, runDoctor } from './doctor.js';
 import { startWork } from './work.js';
+import { checkHook, installHook } from './hook.js';
 import { exportPlan, parsePlan, type PlanTask } from './markdown.js';
 import {
   displayOf,
@@ -20,6 +21,7 @@ import {
   ref,
   renderBar,
   renderEvents,
+  renderEvidence,
   renderTask,
   renderTaskLine,
   renderTree,
@@ -74,6 +76,11 @@ function fail(e: unknown, json: boolean): never {
         for (const c of e.details.conflicts as Array<{ taskId: number; heldBy: string; theirs: string; mine: string }>) {
           console.error(`  ${st.muted(ref(c.taskId))} ${c.heldBy} holds ${c.theirs} (you asked for ${c.mine})`);
         }
+      }
+      if (e.code === 'E_VERIFY_FAILED' && e.details?.evidence) {
+        const evidence = e.details.evidence as Evidence;
+        for (const line of renderEvidence(evidence, st)) console.error(`  ${line}`);
+        console.error(`  ${st.muted('fix the failure, run it yourself, then submit again. Or submit --no-verify to record it as skipped.')}`);
       }
     }
     process.exit(e.code === 'E_INTERNAL' ? 2 : 1);
@@ -571,6 +578,45 @@ program
     await startMcpServer();
   });
 
+// ------------------------------------------------------------------ git hook
+
+const hook = program.command('hook').description('Optional git hook that rejects commits outside your claim scope');
+
+hook
+  .command('check')
+  .description('Check staged files against your active claim scope (runs as the pre-commit hook). Always allowed for humans.')
+  .action(
+    act('human', (ctx) => {
+      // The hook is invoked by git, not by an interactive agent. Identity comes from the environment.
+      const named = process.env.OPENTASK_AGENT?.trim();
+      const actor: Actor = named ? resolveAgentActor(process.env, ctx.worktreeRoot) : HUMAN;
+      const r = checkHook(ctx.engine, actor, ctx.worktreeRoot);
+      if (!r.ok) {
+        throw new OpenTaskError('E_OUT_OF_SCOPE', r.message ?? 'staged files are outside your claim scope', {
+          offenders: r.offenders,
+          scopes: r.scopes,
+          files: r.files,
+        });
+      }
+      emit(ctx, r, () => {
+        const st = makeStyle();
+        if (r.files.length === 0) return `${st.ok('✓')} nothing staged`;
+        return `${st.ok('✓')} ${r.files.length} staged file(s) inside scope`;
+      });
+    }),
+  );
+
+hook
+  .command('install')
+  .description('Write .git/hooks/pre-commit running opentask hook check. Refuses to overwrite a hook it did not write.')
+  .option('--force', 'overwrite an existing pre-commit hook')
+  .action(
+    act('human', (ctx, o: { force?: boolean }) => {
+      const file = installHook(ctx.worktreeRoot, Boolean(o.force));
+      emit(ctx, { file }, () => `${makeStyle().ok('✓')} pre-commit hook  ${makeStyle().dim(file)}`);
+    }, true),
+  );
+
 // ------------------------------------------------------------------ agent surface
 
 const agent = program
@@ -721,12 +767,23 @@ agent
 
 agent
   .command('submit <id>')
-  .description('Hand the work over for human review')
+  .description('Hand the work over for human review. Runs the verify command first; a failure blocks submit.')
   .option('-m, --message <text>', 'summary and evidence')
+  .option('--with-deps', 'also run the verify command of direct dependencies that are done')
+  .option('--no-verify', 'do not run the verify command; record it as skipped')
   .action(
-    act('agent', (ctx, id: string, o: { message?: string }) => {
-      const v = ctx.engine.submitTask(ctx.actor, parseId(id), { summary: o.message });
-      emit(ctx, v, () => `${makeStyle().ok('✓')} submitted  ${renderTaskLine(v, ctx.now)}`);
+    act('agent', (ctx, id: string, o: { message?: string; withDeps?: boolean; verify?: boolean }) => {
+      const v = ctx.engine.submitTask(ctx.actor, parseId(id), {
+        summary: o.message,
+        withDeps: o.withDeps,
+        verify: o.verify,
+      });
+      emit(ctx, v, () => {
+        const st = makeStyle();
+        const lines = [`${st.ok('✓')} submitted  ${renderTaskLine(v, ctx.now)}`];
+        if (v.evidence) lines.push(...renderEvidence(v.evidence, st, v.id).map((l) => `  ${l}`));
+        return lines.join('\n');
+      });
     }),
   );
 

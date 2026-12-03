@@ -60,6 +60,10 @@ describe('migrations', () => {
     expect(claim.agent_id).toBe('a1');
     expect(claim.contract_snapshot).toBeNull();
 
+    // migration 3 adds evidence; existing tasks keep no evidence
+    const task = db.prepare('SELECT evidence FROM task WHERE id = 1').get() as unknown as { evidence: string | null };
+    expect(task.evidence).toBeNull();
+
     db.exec(`
       INSERT INTO handoff (claim_id, task_id, epoch, created_by, created_at, updated_at)
       VALUES (1, 1, 1, 'a1', 2, 2);

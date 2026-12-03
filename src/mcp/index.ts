@@ -188,10 +188,15 @@ export function createMcpServer(ctx: McpContext): McpServer {
   server.registerTool(
     'submit',
     {
-      description: 'Hand the work over for human review.',
-      inputSchema: { id: idSchema, summary: z.string().optional().describe('Summary and evidence') },
+      description:
+        'Hand the work over for human review. The verify command runs first in your worktree; a failure rejects this call with E_VERIFY_FAILED.',
+      inputSchema: {
+        id: idSchema,
+        summary: z.string().optional().describe('Summary and evidence'),
+        with_deps: z.boolean().optional().describe('Also run the verify command of direct dependencies that are done'),
+      },
     },
-    ({ id, summary }) => guard(() => engine.submitTask(actor, id, { summary })),
+    ({ id, summary, with_deps }) => guard(() => engine.submitTask(actor, id, { summary, withDeps: with_deps })),
   );
 
   server.registerTool(

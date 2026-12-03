@@ -19,7 +19,7 @@ OpenTask is the shared task board for every agent and human working in this repo
 3. **Read the contract and the handoff.** `opentask agent show <id>` prints the objective, file scope, constraints, acceptance criteria, the last structured handoff and recent notes. If the claim output says `taken over from ...`, it also prints the previous agent's handoff and any `contractDiff`; read both before touching anything.
 4. **Work inside the scope.** Edit only files you declared. If you need a file outside your scope, stop and read "When something goes wrong".
 5. **Report progress.** `opentask agent note <id> "<what you finished, what is next>"` after each meaningful step. Every note renews your lease. A lease is 30 minutes by default, and a task whose lease runs out can be taken by another agent. If a note replies that the contract changed, run `opentask agent show <id>` again before continuing.
-6. **Finish.** Run the task's verify command (shown in the contract). Only if it passes: `opentask agent submit <id> -m "<what you did and the evidence>"`. Include the command you ran and its result in the message. Submitting sends the task to a human. It does not mark it done.
+6. **Finish.** Only if you believe it passes: `opentask agent submit <id> -m "<what you did and the evidence>"`. **OpenTask runs the task's verify command itself in your worktree and rejects the submit with `E_VERIFY_FAILED` if it fails**; the evidence (exit code, output tail, commit sha) is stored. Run it yourself first, fix, then submit. The submit message still needs what you did. Submitting sends the task to a human; it does not mark it done.
 
 ## When something goes wrong
 

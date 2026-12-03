@@ -6,6 +6,8 @@ export type ErrorCode =
   | 'E_NOT_READY'
   | 'E_CLAIMED'
   | 'E_SCOPE_CONFLICT'
+  | 'E_OUT_OF_SCOPE'
+  | 'E_VERIFY_FAILED'
   | 'E_NOT_OWNER'
   | 'E_NOT_ASSIGNED'
   | 'E_CYCLE'

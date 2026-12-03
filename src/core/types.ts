@@ -78,6 +78,8 @@ export interface TaskView {
   contract: Contract;
   contractVersion: number;
   verifyCmd: string | null;
+  /** Result of the last submit's verify run; null until a task has been submitted. */
+  evidence: Evidence | null;
   blockedReason: string | null;
   createdBy: string;
   createdAt: number;
@@ -115,6 +117,30 @@ export interface ClaimResult {
   /** Contract changes since the previous claim, when a snapshot exists. */
   contractDiff: ContractChange[];
   warnings: string[];
+}
+
+/** One command run while submitting a task. */
+export interface VerifyRun {
+  taskId: number;
+  cmd: string;
+  cwd: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  /** Commit the verification ran against, when the worktree is a git repository. */
+  sha: string | null;
+  /** Last part of stdout+stderr, enough to see why it failed. */
+  tail: string;
+}
+
+/**
+ * What the verify runner produced at submit time. Stored per task and shown to the
+ * reviewer; it supports the human decision and never replaces it (ADR 0006, 0012).
+ */
+export interface Evidence {
+  status: 'passed' | 'failed' | 'skipped' | 'none';
+  ranAt: number;
+  runs: VerifyRun[];
 }
 
 export interface TouchResult {

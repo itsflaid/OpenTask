@@ -11,7 +11,7 @@ Workflow:
 3. `opentask agent show <id>` prints the contract. Stay inside its scope.
 4. `opentask agent note <id> "<progress>"` after each meaningful step. It renews your lease. If the reply says `contractChanged: true`, read the contract again.
 5. Blocked: `opentask agent block <id> -m "<reason>"`. Stopping early: write the structured handoff with `opentask agent handoff <id> --done "<what works>" --remaining "<what is left>" --watch-out "<trap>"`, then `opentask agent release <id> -m "<state of the work>"`.
-6. Finished: run the task's verify command, then `opentask agent submit <id> -m "<summary and evidence>"`.
+6. Finished: `opentask agent submit <id> -m "<summary and evidence>"`. OpenTask runs the task's verify command itself in your worktree and **blocks submit with `E_VERIFY_FAILED` if it fails**; run it yourself first, fix before submitting. `--no-verify` skips it. Only a human marks work done.
 
 Rules: only a human marks work done. Do not change the scope, contract or dependencies of tasks you did not create. Tasks you add with `opentask agent add` start as drafts until a human approves them.
 <!-- opentask:end -->

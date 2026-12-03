@@ -27,7 +27,8 @@ Tidak ada entitas Project: satu database per repository adalah satu project (ADR
 | `priority` | 0 urgent, 1 tinggi, 2 normal (default), 3 rendah |
 | `assignee_hint` | Nama atau provider agent yang boleh mengambil; null = siapa saja |
 | `contract` | JSON, lihat bagian 4 |
-| `verify_cmd` | Command yang membuktikan task selesai (dipakai runner V0.4) |
+| `verify_cmd` | Command yang membuktikan task selesai; dijalankan di worktree pemegang saat `submit` (V0.4) |
+| `evidence` | JSON evidence submit terakhir; `status`, `ranAt`, `runs[]` (`cmd`, `cwd`, `exitCode`, `timedOut`, `durationMs`, `sha`, `tail`); lihat `docs/COORDINATION.md` 6a |
 | `blocked_reason` | Alasan saat `blocked` |
 | `contract_version` | Naik tiap contract atau `verify_cmd` diubah |
 | `created_by` | `human` atau `agent:<nama>` |
@@ -134,6 +135,8 @@ Disimpan sebagai JSON, divalidasi Zod (`src/core/contract.ts`). Semua bidang ops
 | `notes` | Catatan implementasi |
 
 `contract_version` naik saat contract atau `verify_cmd` berubah. Pemegang claim mengetahuinya lewat `contractChanged` pada `note`/`touch` berikutnya.
+
+Snapshot contract saat rilis dan diff antar epoch (`contractDiff`) lihat `docs/COORDINATION.md` bagian 6; `evidence` diisi saat `submit` (bagian 6a).
 
 Catatan: mengubah `scope.files` pada task yang sedang di-claim **tidak** mengubah scope claim yang sudah berjalan; scope claim ditetapkan saat claim. Untuk mengubahnya: release lalu claim ulang.
 

@@ -81,7 +81,12 @@ describe('mcp server', () => {
     dbPath = path.join(root, 'board.db');
     const seed = openDb(dbPath);
     const engine = new Engine(seed);
-    engine.createTask(HUMAN, { title: 'MCP task', files: ['src/api/**'], verifyCmd: 'pnpm test api' });
+    // `submit` runs this command. Keep it trivially green in tests that do not test verification.
+    engine.createTask(HUMAN, {
+      title: 'MCP task',
+      files: ['src/api/**'],
+      verifyCmd: 'node -e "process.exit(0)"',
+    });
     engine.createTask(HUMAN, { title: 'Other task', files: ['src/other/**'] });
     seed.close();
 

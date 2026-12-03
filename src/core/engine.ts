@@ -8,11 +8,13 @@ import { actorRef, SYSTEM, type Actor } from './actor.js';
 import { parseContract, type Contract } from './contract.js';
 import { assertCan } from './permissions.js';
 import { assertTransition } from './transitions.js';
+import { defaultVerifyRunner, type VerifyRunner } from './verify.js';
 import type {
   AgentView,
   ClaimResult,
   ClaimView,
   ContractChange,
+  Evidence,
   EventView,
   HandoffInput,
   HandoffView,
@@ -23,6 +25,7 @@ import type {
   TaskStatus,
   TaskView,
   TouchResult,
+  VerifyRun,
 } from './types.js';
 
 interface HandoffRow {
@@ -51,6 +54,7 @@ interface TaskRow {
   assignee_hint: string | null;
   contract: string;
   verify_cmd: string | null;
+  evidence: string | null;
   blocked_reason: string | null;
   contract_version: number;
   created_by: string;
@@ -78,6 +82,12 @@ export interface EngineOptions {
   clock?: Clock;
   /** Lease length in seconds when a claim does not ask for one. Default 30 minutes. */
   defaultLeaseSec?: number;
+  /** Reject `submit` when a verify command fails. Default true; set false to record only. */
+  verifyGate?: boolean;
+  /** How long one verify command may run. Default 10 minutes. */
+  verifyTimeoutMs?: number;
+  /** Replace the subprocess runner; tests use this to stay deterministic. */
+  verifyRunner?: VerifyRunner;
 }
 
 export interface CreateTaskInput {
@@ -116,6 +126,14 @@ export interface ClaimOptions {
 export interface TaskFilter {
   status?: TaskStatus[];
   parentId?: number | null;
+}
+
+export interface SubmitOptions {
+  summary?: string;
+  /** false skips the verify command and records `skipped` instead of running it. */
+  verify?: boolean;
+  /** Also run the verify command of every direct dependency that is done. */
+  withDeps?: boolean;
 }
 
 const MAX_LEASE_SEC = 24 * 60 * 60;
@@ -188,6 +206,9 @@ function parseList(json: string | undefined): string[] {
 export class Engine {
   readonly clock: Clock;
   readonly defaultLeaseSec: number;
+  private readonly verifyGate: boolean;
+  private readonly verifyTimeoutMs: number;
+  private readonly verifyRunner: VerifyRunner;
 
   constructor(
     readonly db: Db,
@@ -195,6 +216,9 @@ export class Engine {
   ) {
     this.clock = opts.clock ?? systemClock;
     this.defaultLeaseSec = opts.defaultLeaseSec ?? 30 * 60;
+    this.verifyGate = opts.verifyGate ?? true;
+    this.verifyTimeoutMs = opts.verifyTimeoutMs ?? 10 * 60_000;
+    this.verifyRunner = opts.verifyRunner ?? defaultVerifyRunner;
   }
 
   // ---------------------------------------------------------------- plumbing
@@ -312,6 +336,19 @@ export class Engine {
     return row ? this.handoffView(row) : null;
   }
 
+  private evidenceOf(json: string | null): Evidence | null {
+    if (!json) return null;
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (parsed && typeof parsed === 'object' && 'status' in parsed && 'runs' in parsed) {
+        return parsed as Evidence;
+      }
+    } catch {
+      /* an older or hand-edited row must not break every read */
+    }
+    return null;
+  }
+
   /** A leaf is done when it is marked done. A container is done when all its children are. */
   private effectiveDone(id: number): boolean {
     const r = this.row(id);
@@ -346,6 +383,7 @@ export class Engine {
       contract: parseContract(JSON.parse(r.contract)),
       contractVersion: r.contract_version,
       verifyCmd: r.verify_cmd,
+      evidence: this.evidenceOf(r.evidence),
       blockedReason: r.blocked_reason,
       createdBy: r.created_by,
       createdAt: r.created_at,
@@ -1029,18 +1067,82 @@ export class Engine {
     });
   }
 
+  private verifyCommands(taskId: number, withDeps: boolean): Array<{ taskId: number; cmd: string }> {
+    const plan: Array<{ taskId: number; cmd: string }> = [];
+    if (withDeps) {
+      for (const depId of this.depsOf(taskId)) {
+        const dep = this.row(depId);
+        const cmd = dep.verify_cmd?.trim();
+        if (cmd && this.effectiveDone(depId)) plan.push({ taskId: depId, cmd });
+      }
+    }
+    const own = this.row(taskId);
+    const ownCmd = own.verify_cmd?.trim();
+    if (ownCmd) plan.push({ taskId, cmd: ownCmd });
+    return plan;
+  }
+
+  /** Run every planned command, in order, and keep the end of each output. */
+  private runEvidence(plan: Array<{ taskId: number; cmd: string }>, cwd: string): Evidence {
+    const runs: VerifyRun[] = plan.map(({ taskId, cmd }) => ({
+      taskId,
+      cmd,
+      cwd,
+      ...this.verifyRunner({ taskId, cmd, cwd, timeoutMs: this.verifyTimeoutMs }),
+    }));
+    const passed = runs.every((r) => r.exitCode === 0 && !r.timedOut);
+    return { status: passed ? 'passed' : 'failed', ranAt: this.clock.now(), runs };
+  }
+
   /**
-   * The holder hands the work over for review. Evidence capture and the verify command
-   * arrive in milestone V0.4; until then the event records `evidence: "none"`.
+   * The holder hands the work over for review. The verify command runs first, outside
+   * any transaction, in the holder's worktree. A failure rejects the submit unless the
+   * gate is off; either way the human still decides (ADR 0006, 0012).
    */
-  submitTask(actor: Actor, taskId: number, opts: { summary?: string } = {}): TaskView {
+  submitTask(actor: Actor, taskId: number, opts: SubmitOptions = {}): TaskView {
+    const claim = this.ownedClaim(actor, taskId);
+    const now = this.clock.now();
+    const cwd = claim.worktree ?? process.cwd();
+    const plan = opts.verify === false ? [] : this.verifyCommands(taskId, opts.withDeps === true);
+
+    let evidence: Evidence;
+    if (opts.verify === false) {
+      evidence = { status: 'skipped', ranAt: now, runs: [] };
+    } else if (plan.length === 0) {
+      evidence = { status: 'none', ranAt: now, runs: [] };
+    } else {
+      evidence = this.runEvidence(plan, cwd);
+    }
+
+    if (evidence.status === 'failed' && this.verifyGate) {
+      const failed = evidence.runs.find((r) => r.timedOut || r.exitCode !== 0);
+      const why = failed?.timedOut ? 'timed out' : `exited with ${failed?.exitCode ?? 'no status'}`;
+      throw new OpenTaskError(
+        'E_VERIFY_FAILED',
+        `verify failed for task ${taskId} (${failed?.cmd ?? 'unknown command'}, ${why}); the task stays in progress`,
+        { taskId, evidence },
+      );
+    }
+
     return this.tx(() => {
       const row = this.row(taskId);
-      const claim = this.ownedClaim(actor, taskId);
+      const fresh = this.ownedClaim(actor, taskId);
+      if (fresh.id !== claim.id) {
+        throw new OpenTaskError('E_NOT_OWNER', `the claim on task ${taskId} changed while verification ran; submit again`, {
+          taskId,
+        });
+      }
       assertCan(actor, 'task.submit', { ownsClaim: true });
-      this.endClaim(claim, 'submitted');
+      this.endClaim(fresh, 'submitted');
       this.setStatus(row, 'review');
-      this.event(actor, 'task.submitted', taskId, { summary: opts.summary ?? null, evidence: 'none' });
+      this.run('UPDATE task SET evidence = ? WHERE id = ?', JSON.stringify(evidence), taskId);
+      this.event(actor, 'task.submitted', taskId, {
+        summary: opts.summary ?? null,
+        evidence: {
+          status: evidence.status,
+          runs: evidence.runs.map((r) => ({ taskId: r.taskId, exitCode: r.exitCode, timedOut: r.timedOut, sha: r.sha })),
+        },
+      });
       return this.view(this.row(taskId));
     });
   }
@@ -1054,7 +1156,11 @@ export class Engine {
         throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} is ${row.status}, not in review`, { taskId });
       }
       this.setStatus(row, decision === 'approve' ? 'done' : 'todo');
-      this.event(actor, 'task.reviewed', taskId, { decision, comment: comment ?? null });
+      this.event(actor, 'task.reviewed', taskId, {
+        decision,
+        comment: comment ?? null,
+        evidence: this.evidenceOf(row.evidence)?.status ?? 'none',
+      });
       return this.view(this.row(taskId));
     });
   }
