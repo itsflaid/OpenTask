@@ -134,5 +134,5 @@ Sembilan kriteria dari brief, dengan bukti yang ada sekarang.
 - **Identitas agent dideklarasikan, bukan diautentikasi.** Guard human-only adalah pagar untuk agent yang terlalu rajin, bukan batas keamanan. Lihat `docs/PERMISSIONS.md`.
 - **File scope bersifat advisory.** Agent yang mengabaikannya tetap bisa mengedit file lain. Isolasi sebenarnya datang dari worktree per agent; hook git opsional ada di daftar ide.
 - **Agent harus mau memakai tool-nya.** Semua mekanisme bergantung pada instruksi di `AGENTS.md`/skill yang dipatuhi agent. Perlu diukur di pemakaian nyata.
-- **Belum diuji di Windows** dan di filesystem jaringan (WAL tidak aman di sana).
+- **Sudah diuji di Windows** (satu mesin: Node 26, git 2.47). macOS dan filesystem jaringan belum; WAL tidak aman di filesystem jaringan.
 - Pertanyaan terbuka: apakah evidence (V0.4) harus memblokir `submit` secara default, atau hanya dicatat?

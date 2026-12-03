@@ -1,0 +1,4 @@
+# Keep the bytes identical on every platform. Some tests compare files exactly
+# (for example templates/agents-block.md against AGENTS_BLOCK), so a Windows
+# checkout must not turn LF into CRLF.
+* text=auto eol=lf
