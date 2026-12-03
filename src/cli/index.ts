@@ -6,6 +6,7 @@ import { Engine, HUMAN, type Actor, type TaskView } from './runtime.js';
 import { gateHuman } from './guard.js';
 import { resolveAgentActor } from './identity.js';
 import { installSkills, upsertAgentsBlock, type SkillsTarget } from './init.js';
+import { startMcpServer } from '../mcp/index.js';
 import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
 import {
@@ -360,10 +361,9 @@ program
 
 program
   .command('mcp')
-  .description('Start the MCP server (milestone V0.2)')
-  .action(() => {
-    console.error('The MCP server arrives in V0.2. For now agents use "opentask agent ...".');
-    process.exit(1);
+  .description('Start the MCP server for agents (stdio; identity from OPENTASK_AGENT)')
+  .action(async () => {
+    await startMcpServer();
   });
 
 // ------------------------------------------------------------------ agent surface
