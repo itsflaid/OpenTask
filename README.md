@@ -32,7 +32,7 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Running the verify command and keeping evidence | planned, V0.4 |
 | Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
 
-Not yet published to npm. Not yet tested on Windows.
+Not yet published to npm. The full test suite passes on Windows (Node 26.13, git 2.47); macOS is untested and there is no CI yet.
 
 ## Requirements
 

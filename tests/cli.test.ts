@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeDir, removeDir } from './helpers/fs.js';
 import { TSX_LOADER } from './helpers/tsx.js';
 import { AGENTS_BLOCK } from '../src/cli/agents-block.js';
 import { upsertAgentsBlock } from '../src/cli/init.js';
@@ -11,7 +12,10 @@ const cli = path.resolve('src/cli/index.ts');
 
 function git(cwd: string, ...args: string[]): void {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  if (r.status !== 0) {
+    const why = r.error?.message ?? r.stderr?.trim() ?? `exit ${r.status}`;
+    throw new Error(`git ${args.join(' ')} failed: ${why}`);
+  }
 }
 
 interface Run {
@@ -48,12 +52,12 @@ describe('cli', () => {
     root = mkdtempSync(path.join(tmpdir(), 'opentask-cli-'));
     repo = path.join(root, 'main');
     wt = path.join(root, 'second');
-    spawnSync('mkdir', ['-p', repo]);
+    makeDir(repo);
     git(repo, 'init', '-q', '-b', 'main');
     git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
     git(repo, 'worktree', 'add', '-q', '-b', 'feature', wt);
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => removeDir(root));
 
   it('two worktrees of one repo see the same tasks', () => {
     const add = ot(repo, ['add', 'Schema', '--files', 'db/**', '--json']);
@@ -172,7 +176,7 @@ describe('cli', () => {
     expect(readFileSync(mark, 'utf8')).toContain('name: opentask-worker');
 
     const only = path.join(root, 'only-agents');
-    spawnSync('mkdir', ['-p', only]);
+    makeDir(only);
     git(only, 'init', '-q', '-b', 'main');
     expect(ot(only, ['init', '--skills-target', 'agents', '--json']).code).toBe(0);
     expect(existsSync(path.join(only, '.agents', 'skills', 'opentask-worker', 'SKILL.md'))).toBe(true);
@@ -200,6 +204,6 @@ describe('AGENTS.md block', () => {
     expect(second).toContain('Use spaces.');
     expect(second).toContain('Trailing note.');
     expect(second.match(/opentask:begin/g)).toHaveLength(1);
-    rmSync(dir, { recursive: true, force: true });
+    removeDir(dir);
   });
 });
