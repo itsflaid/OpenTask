@@ -1,6 +1,6 @@
-# Spesifikasi MCP server (V0.2, belum diimplementasikan)
+# Spesifikasi MCP server (V0.2)
 
-Status: **rancangan**. `src/mcp/index.ts` hanya menyimpan daftar tool. Konfigurasi di bawah bersifat ilustrasi; periksa dokumentasi masing-masing agent saat V0.2 dikerjakan, karena format konfigurasi MCP berbeda-beda.
+Status: **diimplementasikan** (2026-12-03). `src/mcp/index.ts` adalah adapter tipis di atas engine; `opentask mcp` menjalankan server lewat stdio. Konfigurasi di bawah tetap perlu disesuaikan dengan dokumentasi masing-masing agent, karena format konfigurasi MCP berbeda-beda.
 
 ## 1. Prinsip
 
@@ -8,7 +8,8 @@ Status: **rancangan**. `src/mcp/index.ts` hanya menyimpan daftar tool. Konfigura
 - **Hanya permukaan agent.** Tool MCP mencerminkan `opentask agent ...` satu-satu. Tidak ada tool untuk approve, review, cancel, reopen, unblock, atau force-release, sehingga agent yang terhubung lewat MCP tidak dapat melakukannya sama sekali. Ini pengerasan nyata dibanding CLI (`docs/PERMISSIONS.md`).
 - **Sedikit tool.** Setiap tool memakan konteks di setiap agent. Sembilan, dengan deskripsi satu kalimat.
 - **Transport stdio**, dijalankan oleh agent: `opentask mcp`. Tidak ada server yang harus menyala.
-- **Identitas dari konfigurasi server**, bukan dari argumen tool: `OPENTASK_AGENT` diset di entri server milik masing-masing agent. Agent tidak dapat berganti identitas lewat panggilan tool.
+- **Identitas dari konfigurasi server**, bukan dari argumen tool: `OPENTASK_AGENT` diset di entri server milik masing-masing agent. Agent tidak dapat berganti identitas lewat panggilan tool. Server menolak start bila `OPENTASK_AGENT` kosong.
+- **DB yang sama dengan CLI:** `locate(process.cwd())` + `openDb`, jadi semua worktree berbagi satu board. `OPENTASK_DB` tetap berlaku untuk database sementara.
 
 ## 2. Tool
 
@@ -49,6 +50,8 @@ Dua instance agent yang sama (mis. dua OpenCode) membutuhkan dua nama (`opencode
 MCP bersifat *pull*: server tidak dapat membangunkan agent atau mendorong notifikasi. Agent harus memanggil tool. Karena itu CLI + `AGENTS.md` + skills tetap jalur universal, dan MCP adalah jalur tambahan untuk agent yang mendukungnya.
 
 ## 5. Kriteria selesai V0.2
+
+Terpenuhi (dibuktikan `tests/mcp.test.ts`, memakai `Client` + `StdioClientTransport` resmi):
 
 - Sembilan tool berjalan di atas engine; tes memanggil server lewat SDK resmi.
 - Tes bahwa tidak ada tool yang dapat mengubah status ke `done`, `todo` dari `review`, atau `cancelled`.
