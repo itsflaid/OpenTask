@@ -40,6 +40,7 @@ Karena langkah 3–9 berada dalam satu transaksi yang memegang kunci tulis, dua 
 - Default **30 menit**; dapat diubah per claim (`--lease 2h`), maksimum 24 jam.
 - Diperpanjang oleh `agent note` (juga memperbarui `last_seen` agent). Engine punya `touch` tanpa catatan; belum ada command CLI-nya, ia disiapkan untuk MCP. Tidak ada heartbeat terpisah: agent LLM hanya "hidup" saat memanggil tool, jadi catatan progress sekaligus menjadi tanda hidup.
 - **Reaper lazy.** Tidak ada proses latar. Lease yang habis dipulihkan di awal `claim`, di `readyTasks()` (dipakai `opentask ready` dan `agent ready`), di `opentask list`, dan oleh `opentask reap`. Task kembali ke `todo`, claim ditutup dengan alasan `expired`, event `claim.expired` dicatat oleh aktor `system`.
+- **Worktree hilang.** Claim aktif yang kolom `worktree`-nya sudah tidak ada di filesystem dilepas lebih awal, tanpa menunggu lease habis: task kembali ke `todo` dan event `claim.released` dicatat dengan `reason: worktree_missing`. Pemicunya `opentask reap` (reaper lazy yang sama, juga saat `ready`/`list`); aktor internalnya `system`. Hanya human atau aktor system internal yang boleh memanggil aksi ini — agent mendapat `E_FORBIDDEN`, sama seperti forced release. Claim tanpa `worktree`, atau yang worktree-nya masih ada, tidak disentuh. Karena kolom `release_reason` hanya menerima alasan yang dikenal skema, kolomnya diisi `reassigned`; alasan sebenarnya ada di payload event.
 - Akibat desain: **agent yang lambat hanya tergeser bila ada yang menginginkan task-nya.** Sebelum itu, bila ia kembali dan memanggil `note`, lease-nya hidup lagi. Task yang lease-nya habis namun belum di-reap ditandai `stale` di `list` dan `agent mine`.
 - Setelah task diambil agent lain, pemegang lama menerima `E_NOT_OWNER` untuk `touch`, `note`, `release`, dan `submit`. Pesan error menjelaskan bila penyebabnya lease yang habis.
 - **Epoch** naik tiap claim baru pada task yang sama, sehingga riwayat siapa memegang task kapan selalu terlihat.
@@ -112,6 +113,6 @@ Exit code: 0 sukses, 1 kegagalan yang diharapkan (kode di atas), 2 kesalahan int
 | Agent menambah subtask di bawah task human | Berstatus draft, tidak mengubah induknya sampai disetujui | |
 | Database dibuka versi lama | `E_SCHEMA_TOO_NEW` | Tidak menebak |
 | Dua proses migrasi bersamaan | Versi dibaca ulang di bawah kunci tulis; hanya satu yang migrasi | |
-| Worktree dihapus | Claim tetap sampai lease habis | Human dapat `opentask release <id>` |
+| Worktree dihapus | `opentask reap` melepas claim lebih awal (event `claim.released`, `reason: worktree_missing`); task kembali `todo` | Reaper lazy juga melakukannya saat `ready`/`list` |
 | Database di filesystem jaringan | Tidak didukung | WAL tidak aman di sana |
 | Agent mengedit di luar scope | Tidak terdeteksi | Scope advisory; lihat bagian 4 |

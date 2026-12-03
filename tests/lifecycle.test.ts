@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HUMAN, SYSTEM, agentActor } from '../src/core/index.js';
 import { makeEngine } from './helpers/make.js';
@@ -319,6 +322,85 @@ describe('leases and recovery', () => {
     engine.updateTask(HUMAN, t.id, { contract: { objective: 'new direction' } });
     expect(engine.touch(oc1, t.id).contractChanged).toBe(true);
     expect(engine.touch(oc1, t.id).contractChanged).toBe(false);
+  });
+});
+
+describe('orphan claims', () => {
+  function goneWorktree(): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'opentask-gone-'));
+    rmSync(dir, { recursive: true, force: true });
+    return dir;
+  }
+
+  it('a human releases a claim whose worktree is gone and the task returns to todo', () => {
+    const { engine } = makeEngine();
+    const worktree = goneWorktree();
+    const t = engine.createTask(HUMAN, { title: 'orphan', files: ['src/**'] });
+    engine.claimTask(oc1, t.id, { worktree });
+
+    const reaped = engine.reapOrphans(HUMAN);
+    expect(reaped).toEqual([{ taskId: t.id, agentId: 'opencode#1', epoch: 1 }]);
+
+    const v = engine.getTask(t.id);
+    expect(v.status).toBe('todo');
+    expect(v.claim).toBeNull();
+    expect(v.ready).toBe(true);
+
+    const released = engine.events({ taskId: t.id, limit: 20 }).find((e) => e.type === 'claim.released');
+    expect(released?.payload).toMatchObject({
+      reason: 'worktree_missing',
+      agent: 'opencode#1',
+      epoch: 1,
+      worktree,
+    });
+  });
+
+  it('the lazy reaper does the same, so "opentask reap" reaches orphan claims', () => {
+    const { engine } = makeEngine();
+    const worktree = goneWorktree();
+    const t = engine.createTask(HUMAN, { title: 'orphan', files: ['src/**'] });
+    engine.claimTask(oc1, t.id, { worktree });
+
+    expect(engine.reapExpired().map((r) => r.taskId)).toEqual([t.id]);
+    expect(engine.getTask(t.id).status).toBe('todo');
+    expect(
+      engine.events({ taskId: t.id }).some((e) => e.type === 'claim.released' && e.payload.reason === 'worktree_missing'),
+    ).toBe(true);
+    // Idempotent: nothing is left to release.
+    expect(engine.reapExpired()).toEqual([]);
+  });
+
+  it('leaves a live worktree and a claim without a worktree alone', () => {
+    const { engine } = makeEngine();
+    const live = mkdtempSync(path.join(tmpdir(), 'opentask-live-'));
+    try {
+      const withWorktree = engine.createTask(HUMAN, { title: 'live', files: ['src/live/**'] });
+      const without = engine.createTask(HUMAN, { title: 'no path', files: ['src/none/**'] });
+      engine.claimTask(oc1, withWorktree.id, { worktree: live });
+      engine.claimTask(cl, without.id);
+
+      expect(engine.reapExpired()).toEqual([]);
+      expect(engine.getTask(withWorktree.id).status).toBe('in_progress');
+      expect(engine.getTask(withWorktree.id).claim?.agentId).toBe('opencode#1');
+      expect(engine.getTask(without.id).status).toBe('in_progress');
+      expect(engine.getTask(without.id).claim?.agentId).toBe('claude');
+    } finally {
+      rmSync(live, { recursive: true, force: true });
+    }
+  });
+
+  it('agents are refused; humans and the internal system actor are allowed', () => {
+    const { engine } = makeEngine();
+    const worktree = goneWorktree();
+    const t = engine.createTask(HUMAN, { title: 'orphan', files: ['src/**'] });
+    engine.claimTask(oc1, t.id, { worktree });
+
+    expect(code(() => engine.reapOrphans(oc1))).toBe('E_FORBIDDEN');
+    expect(engine.getTask(t.id).status).toBe('in_progress');
+
+    expect(engine.reapOrphans(SYSTEM).map((r) => r.taskId)).toEqual([t.id]);
+    expect(engine.getTask(t.id).status).toBe('todo');
+    expect(engine.getTask(t.id).claim).toBeNull();
   });
 });
 
