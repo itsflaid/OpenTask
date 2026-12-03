@@ -6,7 +6,7 @@ Status: **diimplementasikan** (2026-12-03). `src/mcp/index.ts` adalah adapter ti
 
 - **Adapter tipis** di atas engine yang sama dengan CLI. Tidak ada logika bisnis di sini.
 - **Hanya permukaan agent.** Tool MCP mencerminkan `opentask agent ...` satu-satu. Tidak ada tool untuk approve, review, cancel, reopen, unblock, atau force-release, sehingga agent yang terhubung lewat MCP tidak dapat melakukannya sama sekali. Ini pengerasan nyata dibanding CLI (`docs/PERMISSIONS.md`).
-- **Sedikit tool.** Setiap tool memakan konteks di setiap agent. Sembilan, dengan deskripsi satu kalimat.
+- **Sedikit tool.** Setiap tool memakan konteks di setiap agent. Sepuluh, dengan deskripsi satu kalimat.
 - **Transport stdio**, dijalankan oleh agent: `opentask mcp`. Tidak ada server yang harus menyala.
 - **Identitas dari konfigurasi server**, bukan dari argumen tool: `OPENTASK_AGENT` diset di entri server milik masing-masing agent. Agent tidak dapat berganti identitas lewat panggilan tool. Server menolak start bila `OPENTASK_AGENT` kosong.
 - **DB yang sama dengan CLI:** `locate(process.cwd())` + `openDb`, jadi semua worktree berbagi satu board. `OPENTASK_DB` tetap berlaku untuk database sementara.
@@ -20,6 +20,7 @@ Status: **diimplementasikan** (2026-12-03). `src/mcp/index.ts` adalah adapter ti
 | `show` | `agent show` | `id` | task, contract, event terbaru |
 | `claim` | `agent claim` | `id`, `files?`, `lease_sec?` | claim, `previous`, `warnings` |
 | `note` | `agent note` | `id`, `text` | `contractChanged`, lease baru |
+| `handoff` | `agent handoff` | `id`, `done?`, `remaining?`, `decisions?`, `watch_out?`, `files?`, `verify?`, `branch?` | handoff tersimpan |
 | `release` | `agent release` | `id`, `message?` | task |
 | `block` | `agent block` | `id`, `reason` | task |
 | `submit` | `agent submit` | `id`, `summary?` | task (status `review`) |
@@ -53,6 +54,6 @@ MCP bersifat *pull*: server tidak dapat membangunkan agent atau mendorong notifi
 
 Terpenuhi (dibuktikan `tests/mcp.test.ts`, memakai `Client` + `StdioClientTransport` resmi):
 
-- Sembilan tool berjalan di atas engine; tes memanggil server lewat SDK resmi.
+- Sepuluh tool berjalan di atas engine; tes memanggil server lewat SDK resmi.
 - Tes bahwa tidak ada tool yang dapat mengubah status ke `done`, `todo` dari `review`, atau `cancelled`.
 - Satu tes yang menjalankan alur claim–note–submit lewat MCP dan memeriksa hasil yang sama dengan CLI.

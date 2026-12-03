@@ -17,7 +17,7 @@ Workflow:
 2. \`opentask agent claim <id> --files "<glob>" ...\` takes a task and declares the files you will edit. On \`E_CLAIMED\`, \`E_NOT_READY\` or \`E_SCOPE_CONFLICT\`, pick another task. Never edit files claimed by another task.
 3. \`opentask agent show <id>\` prints the contract. Stay inside its scope.
 4. \`opentask agent note <id> "<progress>"\` after each meaningful step. It renews your lease. If the reply says \`contractChanged: true\`, read the contract again.
-5. Blocked: \`opentask agent block <id> -m "<reason>"\`. Stopping early: \`opentask agent release <id> -m "<state of the work>"\`.
+5. Blocked: \`opentask agent block <id> -m "<reason>"\`. Stopping early: write the structured handoff with \`opentask agent handoff <id> --done "<what works>" --remaining "<what is left>" --watch-out "<trap>"\`, then \`opentask agent release <id> -m "<state of the work>"\`.
 6. Finished: run the task's verify command, then \`opentask agent submit <id> -m "<summary and evidence>"\`.
 
 Rules: only a human marks work done. Do not change the scope, contract or dependencies of tasks you did not create. Tasks you add with \`opentask agent add\` start as drafts until a human approves them.

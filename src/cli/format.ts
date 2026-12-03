@@ -1,5 +1,5 @@
 import { Chalk, type ChalkInstance } from 'chalk';
-import type { EventView, TaskView } from '../core/index.js';
+import type { EventView, HandoffView, TaskView } from '../core/index.js';
 import { agentColor, getTheme } from '../theme/index.js';
 import { getSymbols, type Display } from '../theme/symbols.js';
 
@@ -145,6 +145,8 @@ export function eventSummary(e: EventView): string {
       return `released${p.forced ? ' by force' : ''}${s('reason') ? `: ${s('reason')}` : ''}`;
     case 'task.note':
       return s('text');
+    case 'task.handoff':
+      return `handoff recorded${typeof p.epoch === 'number' ? `, epoch ${String(p.epoch)}` : ''}`;
     case 'task.submitted':
       return `submitted for review${s('summary') ? `: ${s('summary')}` : ''}`;
     case 'task.reviewed':
@@ -180,6 +182,19 @@ export function renderEvents(events: EventView[], st: Style = makeStyle()): stri
     .join('\n');
 }
 
+export function renderHandoff(h: HandoffView, st: Style = makeStyle()): string[] {
+  const out: string[] = [];
+  const line = (label: string, value: string): void => void out.push(`${st.muted(label.padEnd(10))}${value}`);
+  if (h.done) line('done', h.done);
+  if (h.remaining) line('remaining', h.remaining);
+  if (h.decisions.length) line('decisions', h.decisions.join('; '));
+  if (h.watchOut) line('watch out', st.warn(h.watchOut));
+  if (h.files.length) line('files', h.files.join(' '));
+  if (h.verify) line('verify', `$ ${h.verify}`);
+  if (h.branch) line('branch', h.branch);
+  return out;
+}
+
 export function renderTask(v: TaskView, events: EventView[], now: number, st: Style = makeStyle()): string {
   const out: string[] = [];
   out.push(`${glyph(v, st)} ${st.bold(`${ref(v.id)}  ${v.title}`)}  ${st.muted(`[${displayOf(v)}]`)}`);
@@ -198,6 +213,10 @@ export function renderTask(v: TaskView, events: EventView[], now: number, st: St
   if (v.contract.acceptance.length) {
     out.push(`  ${st.muted('acceptance')}`);
     for (const a of v.contract.acceptance) out.push(`    ${st.muted('○')} ${a}`);
+  }
+  if (v.handoff) {
+    out.push(`  ${st.muted('handoff')} ${st.muted(`from ${v.handoff.agentId}, epoch ${v.handoff.epoch}`)}`);
+    out.push(...renderHandoff(v.handoff, st).map((l) => `    ${l}`));
   }
   if (events.length) {
     out.push('', `  ${st.muted('recent')}`);

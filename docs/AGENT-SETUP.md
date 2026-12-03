@@ -29,6 +29,9 @@ opentask init            # database, blok di AGENTS.md, skills di .claude/skills
 # 3. satu worktree per agent
 git worktree add ../myrepo-oc1 -b oc1
 git worktree add ../myrepo-cl   -b cl
+
+# atau biarkan opentask menyiapkan worktree, branch dan claim sekaligus
+opentask work 12 --as opencode#1
 ```
 
 Semua worktree berbagi **satu** database (di git common dir), jadi tidak perlu menyalin apa pun.

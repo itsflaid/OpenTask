@@ -59,7 +59,7 @@ OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework
 
 **Masuk:** hierarki task, dependency, status dengan aturan transisi, claim atomik, lease dan recovery, file scope, contract, event log, permission human/agent/system, CLI (human + agent), `init` (AGENTS.md + skills), tema Catppuccin Mocha.
 
-**Menyusul (urutan di roadmap):** MCP server, handoff terstruktur, runner verify command beserta evidence, TUI.
+**Menyusul (urutan di roadmap):** runner verify command beserta evidence, TUI.
 
 **Tidak masuk MVP:** web dashboard, cloud sync, auto-dispatch agent, koordinasi lintas mesin, autentikasi, multi-project dalam satu database.
 
@@ -74,15 +74,15 @@ OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework
 | F5 | Claim atomik, satu pemegang aktif | ada, diuji lintas proses |
 | F6 | Lease diperpanjang oleh note/touch; task kembali ke antrean saat habis | ada |
 | F7 | File scope + deteksi overlap antar claim | ada (advisory) |
-| F8 | Release dengan catatan handoff; claim berikutnya melihat `previous` | ada (dasar) |
+| F8 | Release dengan handoff terstruktur; claim berikutnya melihat `previous`, handoff dan contract diff | ada |
 | F9 | Blocker dan unblock | ada |
 | F10 | Submit → review → approve/reject oleh manusia | ada |
 | F11 | Event log untuk setiap perubahan | ada |
 | F12 | `agent mine` untuk pulih setelah reset konteks | ada |
 | F13 | Output `--json` di semua command | ada |
 | F14 | `init`: blok AGENTS.md idempoten + skills ke `.claude/skills` dan `.agents/skills` | ada |
-| F15 | MCP server | V0.2 |
-| F16 | Handoff terstruktur, export markdown | V0.3 |
+| F15 | MCP server | ada (V0.2) |
+| F16 | Handoff terstruktur, export/import markdown | ada (V0.3) |
 | F17 | Jalankan verify command, simpan evidence, gate sebelum review | V0.4 |
 | F18 | TUI | V0.5 |
 
@@ -110,7 +110,7 @@ Sembilan kriteria dari brief, dengan bukti yang ada sekarang.
 | Dua+ agent mengerjakan task berbeda | `tests/race.test.ts` (8 proses), demo dua worktree | terpenuhi |
 | Dependency mencegah task belum siap | `E_NOT_READY` di `tests/lifecycle.test.ts` | terpenuhi |
 | State bertahan setelah session berakhir | SQLite + `agent mine` | terpenuhi |
-| Agent dapat handoff | `release -m`, notes, `previous` di hasil claim | **sebagian**: belum terstruktur (V0.3) |
+| Agent dapat handoff | `agent handoff` + handoff di claim/`show` + `contractDiff`; `tests/handoff.test.ts` | terpenuhi |
 | Human memantau dan mengontrol dari TUI | `list`, `log`, `agents` di CLI | **sebagian**: TUI di V0.5 |
 | Sistem mendeteksi task yang ditinggalkan | Lease habis → `stale`, di-reap saat claim/`ready` | terpenuhi (deteksi pasif, tanpa notifikasi) |
 | Human memeriksa hasil sebelum done | status `review`, hanya human yang approve | terpenuhi; bukti otomatis di V0.4 |

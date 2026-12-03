@@ -10,6 +10,7 @@ erDiagram
   TASK ||--o{ CLAIM : "task_id"
   AGENT ||--o{ CLAIM : "agent_id"
   CLAIM ||--o{ CLAIM_SCOPE : "claim_id"
+  CLAIM ||--o| HANDOFF : "claim_id"
   TASK ||--o{ EVENT : "task_id"
 ```
 
@@ -49,13 +50,18 @@ Satu baris per kepemilikan task. Aktif selama `released_at IS NULL`.
 | `lease_sec`, `lease_expires_at`, `last_touch_at` | Lease |
 | `seen_contract_version` | Versi contract yang terakhir dilihat pemegang |
 | `worktree` | Path worktree pemegang |
-| `released_at`, `release_reason` | `released`, `expired`, `submitted`, `blocked`, `reassigned`, `cancelled` dipakai sekarang; `handoff` diizinkan skema tetapi baru dipakai di V0.3 |
+| `released_at`, `release_reason` | `released`, `expired`, `submitted`, `blocked`, `reassigned`, `cancelled` |
+| `contract_snapshot` | JSON contract saat claim dirilis; dipakai untuk diff pada claim berikutnya |
 
 Unique index parsial `one_active_claim_per_task` menjamin paling banyak satu claim aktif per task.
 
 ### claim_scope
 
 Pola file (glob) yang dideklarasikan sebuah claim. Disimpan per claim; lepas bersama claim-nya.
+
+### handoff
+
+Satu baris per claim (`claim_id` unik), ditulis pemegang claim lewat `agent handoff` atau tool MCP `handoff`. Kolom: `task_id`, `epoch`, `done`, `remaining`, `decisions` (JSON array), `watch_out`, `files` (JSON array), `verify`, `branch`, `created_by`, `created_at`, `updated_at`. `agent show` dan claim berikutnya menampilkan baris terakhir untuk task itu. Handoff lama tidak dihapus saat claim baru; ia adalah riwayat epoch.
 
 ### agent
 
@@ -65,7 +71,7 @@ Pola file (glob) yang dideklarasikan sebuah claim. Disimpan per claim; lepas ber
 
 Log append-only: `ts`, `task_id`, `actor`, `type`, `payload` (JSON). Tipe yang dicatat:
 
-`task.created`, `task.updated`, `task.approved`, `task.cancelled`, `task.reopened`, `task.note`, `task.blocked`, `task.unblocked`, `task.submitted`, `task.reviewed`, `claim.acquired`, `claim.released`, `claim.expired`, `dependency.added`, `dependency.removed`.
+`task.created`, `task.updated`, `task.approved`, `task.cancelled`, `task.reopened`, `task.note`, `task.handoff`, `task.blocked`, `task.unblocked`, `task.submitted`, `task.reviewed`, `claim.acquired`, `claim.released`, `claim.expired`, `dependency.added`, `dependency.removed`.
 
 ## 2. Siklus status
 

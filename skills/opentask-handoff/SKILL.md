@@ -12,34 +12,39 @@ The next agent has none of your context: not your plan, not what you tried, not 
 When you must stop before the work is finished:
 
 1. Make the files consistent. Do not leave the repo in a state that does not build, unless you say exactly that.
-2. Commit or stash your work in a way you can name. Say which in the message.
-3. Release with a message:
+2. Commit or stash your work in a way you can name. Say which in the handoff.
+3. Record the structured handoff for the claim you hold:
 
 ```
-opentask agent release <id> -m "<handoff>"
+opentask agent handoff <id> \
+  --done "<what is finished and working, with where it lives>" \
+  --remaining "<what is left, in the order you would do it>" \
+  --decision "<choice you made and why>" \
+  --watch-out "<trap: flaky test, odd API behavior, a file that looks unused but is not>" \
+  --files "<file you changed or created>" \
+  --verify "<the exact command and what a pass looks like>" \
+  --branch "<branch or stash name>"
 ```
 
-The message becomes a note on the task, and the next claim shows it. Use this shape, and keep every line that applies:
+`--decision`, `--watch-out` and `--files` can be repeated. Writing the handoff again only replaces the fields you pass, so refine it instead of retyping everything.
+
+4. Then release with a one-line state:
 
 ```
-Done: <what is finished and working, with where it lives>
-Remaining: <what is left, in the order you would do it>
-Decisions: <choices you made and why, so they are not reopened by accident>
-Watch out: <traps: flaky test, odd API behavior, file that looks unused but is not>
-Files: <files you changed or created>
-Verify: <the exact command and what a pass looks like>
-Branch: <branch or stash name, if any>
+opentask agent release <id> -m "<where the work stands>"
 ```
 
-Skip a line only when it has nothing to say. Never write "see code" or "continued work". A handoff that says "mostly done" has told the next agent nothing.
+The handoff is shown by `opentask agent show <id>` and at the top of the next claim. The release message stays in the event log for extra context.
+
+Skip a field only when it has nothing to say. Never write "see code" or "continued work". A handoff that says "mostly done" has told the next agent nothing.
 
 If you are blocked and not just stopping, use `opentask agent block <id> -m "..."` instead. A block leaves the queue until a human clears it. A release goes straight back to the queue.
 
 ## Picking a task up
 
-When `opentask agent claim` prints `taken over from <agent>`:
+When `opentask agent claim` prints `taken over from <agent>`, and whenever `agent show` lists a handoff:
 
-1. Run `opentask agent show <id>` and read every note, newest last. The handoff is there.
+1. Run `opentask agent show <id>` and read the handoff and the recent notes, newest last. Claim also prints any `contractDiff`: fields a human changed since the previous release, so check those against the contract before you start.
 2. Check the files in the handoff against the repo. Trust the repo over the notes if they disagree, and note the difference.
 3. Start by running the verify command. You then know exactly where things stand.
 4. Do not redo or rename what the previous agent did unless the contract requires it. Their decisions were made with context you do not have.

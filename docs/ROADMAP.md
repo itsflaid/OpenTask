@@ -10,26 +10,30 @@ Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena clai
 - CLI human + `opentask agent`, `--json`, `--as`, tema Mocha, `NO_COLOR`/ASCII
 - `init`: blok AGENTS.md idempoten + skills ke `.claude/skills` dan `.agents/skills`
 - Skills agent (worker, planner, handoff, review, recovery) dan skills dev
-- `opentask mcp`: sembilan tool agent di atas engine yang sama (V0.2)
+- `opentask mcp`: sepuluh tool agent di atas engine yang sama (V0.2)
 - `opentask doctor`: diagnosis read-only database, schema, skills, identitas, dan claim aktif
 - `reap` melepas claim yang worktree-nya sudah dihapus (`reason: worktree_missing`)
-- Tes: 118, termasuk balapan claim lintas proses
+- `opentask work <id>`: worktree + branch + claim dalam satu langkah (V0.2)
+- Handoff terstruktur (done, remaining, decisions, watch-out, files, verify, branch) dan snapshot contract saat rilis dengan diff antar epoch (V0.3)
+- Export/import markdown untuk rencana yang terbaca manusia (V0.3)
+- Re-parent task dengan `edit --parent` (V0.3)
+- Tes: 139, termasuk balapan claim lintas proses
 - `examples/auth-demo.sh`
 
 ## V0.2 — MCP dan alur worktree
 
-- ~~MCP server: sembilan tool, hanya permukaan agent (`docs/MCP-SPEC.md`)~~ (selesai, lihat ADR 0011)
-- `opentask work <id>`: buat worktree + branch, claim, jalankan di sana
+- ~~MCP server: sembilan tool saat V0.2, `handoff` ditambahkan di V0.3, hanya permukaan agent (`docs/MCP-SPEC.md`)~~ (selesai, lihat ADR 0011)
+- ~~`opentask work <id>`: buat worktree + branch, claim, jalankan di sana~~ (selesai)
 - ~~`opentask doctor`: periksa lokasi database, skills terpasang, versi Node, identitas~~ (selesai)
 - ~~Pembersihan claim milik worktree yang sudah dihapus~~ (selesai; `opentask reap`)
 - **Selesai bila:** agent MCP dan agent CLI mengerjakan task berbeda di worktree berbeda tanpa konflik.
 
-## V0.3 — Handoff terstruktur
+## V0.3 — Handoff terstruktur (selesai)
 
-- Bidang handoff tersendiri (done, remaining, decisions, watch-out, files, verify, branch) yang disimpan dan ditampilkan saat claim
-- Snapshot contract saat rilis; diff contract antar epoch
-- Export/import markdown (rencana yang terbaca manusia)
-- Re-parent dan pemindahan task (`edit --parent`)
+- ~~Bidang handoff tersendiri (done, remaining, decisions, watch-out, files, verify, branch) yang disimpan dan ditampilkan saat claim~~ (selesai; `agent handoff`, tool MCP `handoff`)
+- ~~Snapshot contract saat rilis; diff contract antar epoch~~ (selesai)
+- ~~Export/import markdown (rencana yang terbaca manusia)~~ (selesai; `opentask export`, `opentask import`)
+- ~~Re-parent dan pemindahan task (`edit --parent`)~~ (selesai)
 - **Selesai bila:** agent kedua dapat melanjutkan pekerjaan agent pertama hanya dari handoff, diuji dengan skenario yang dituliskan.
 
 ## V0.4 — Verifikasi

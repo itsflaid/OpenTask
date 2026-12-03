@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LATEST_SCHEMA_VERSION, migrate, openDb } from '../src/db/open.js';
+import { MIGRATIONS } from '../src/db/migrations.js';
 import { openRaw } from '../src/db/sqlite.js';
 
 function version(db: ReturnType<typeof openRaw>): number {
@@ -34,6 +35,40 @@ describe('migrations', () => {
     expect(b.prepare('SELECT id FROM agent').all()).toHaveLength(1);
     b.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('upgrade a v1 database that already holds claims, without losing them', () => {
+    const db = openRaw(':memory:');
+    const first = MIGRATIONS[0];
+    if (!first) throw new Error('no v1 migration');
+    db.exec(first.sql);
+    db.exec('PRAGMA user_version = 1');
+    db.exec(`
+      INSERT INTO agent (id, provider, first_seen, last_seen) VALUES ('a1','p',1,1);
+      INSERT INTO task (title, status, created_by, created_at, updated_at) VALUES ('t','in_progress','human',1,1);
+      INSERT INTO claim (task_id, agent_id, epoch, acquired_at, lease_sec, lease_expires_at, last_touch_at, seen_contract_version)
+      VALUES (1, 'a1', 1, 1, 60, 61, 1, 1);
+    `);
+
+    migrate(db);
+    expect(version(db)).toBe(LATEST_SCHEMA_VERSION);
+
+    const claim = db.prepare('SELECT agent_id, contract_snapshot FROM claim WHERE id = 1').get() as unknown as {
+      agent_id: string;
+      contract_snapshot: string | null;
+    };
+    expect(claim.agent_id).toBe('a1');
+    expect(claim.contract_snapshot).toBeNull();
+
+    db.exec(`
+      INSERT INTO handoff (claim_id, task_id, epoch, created_by, created_at, updated_at)
+      VALUES (1, 1, 1, 'a1', 2, 2);
+    `);
+    const handoff = db.prepare('SELECT decisions, files FROM handoff WHERE claim_id = 1').get() as unknown as {
+      decisions: string;
+      files: string;
+    };
+    expect(handoff).toEqual({ decisions: '[]', files: '[]' });
   });
 
   it('refuse a database written by a newer opentask instead of guessing', () => {

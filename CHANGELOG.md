@@ -19,10 +19,15 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - `opentask list` counts work items only; containers are not counted in progress.
 - Tests, including a multi-process claim race.
 - Windows support for the test suite: `node:fs` temp directories, closed SQLite handles, and LF enforced with `.gitattributes`.
-- `opentask mcp`: a stdio MCP server exposing the nine agent tools over the same engine, with Zod-validated inputs, `E_*` errors and identity only from `OPENTASK_AGENT`. Backed by `@modelcontextprotocol/sdk` (ADR 0011).
+- `opentask mcp`: a stdio MCP server exposing the agent tools over the same engine, with Zod-validated inputs, `E_*` errors and identity only from `OPENTASK_AGENT`. Backed by `@modelcontextprotocol/sdk` (ADR 0011).
 - `opentask doctor`: a read-only diagnosis of the database location and mode, schema version, installed skills, effective identity and active claims, with `--json` and a non-zero exit when something fails.
 - Orphan-claim cleanup: `opentask reap` now also releases active claims whose worktree no longer exists, returning the task to the queue with a `claim.released` event (`reason: worktree_missing`). Agents cannot trigger it.
+- `opentask work <id>`: creates a git worktree and branch, claims the task for the agent that will work there, and prints how to start. If git fails, the claim is released again so no task stays locked.
+- Structured handoff: `opentask agent handoff <id>` (and the MCP `handoff` tool) stores done, remaining, decisions, watch-out, files, verify and branch per claim. It is shown on `agent show` and on the next claim, so a second agent can continue from it alone.
+- Contract snapshot and diff: releasing a claim stores its contract; the next claim reports `contractDiff`, the fields that changed since.
+- Markdown plans: `opentask export [id]` writes the board (or one subtree) as readable markdown, and `opentask import <file> [--approve]` creates drafts from it, mapping `OT-<n>` refs inside the file.
+- `opentask edit --parent <id|none>` re-parents a task, refusing cycles and self-parenting.
 
 ### Not yet implemented
 
-Structured handoff and markdown export (V0.3), verify command runner and evidence (V0.4), TUI board (V0.5). See `docs/ROADMAP.md`.
+Verify command runner and evidence (V0.4), TUI board (V0.5). See `docs/ROADMAP.md`.

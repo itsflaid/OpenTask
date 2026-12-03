@@ -12,7 +12,10 @@ import type {
   AgentView,
   ClaimResult,
   ClaimView,
+  ContractChange,
   EventView,
+  HandoffInput,
+  HandoffView,
   PreviousClaim,
   ReapedClaim,
   ReleaseReason,
@@ -21,6 +24,22 @@ import type {
   TaskView,
   TouchResult,
 } from './types.js';
+
+interface HandoffRow {
+  claim_id: number;
+  task_id: number;
+  epoch: number;
+  done: string;
+  remaining: string;
+  decisions: string;
+  watch_out: string;
+  files: string;
+  verify: string | null;
+  branch: string | null;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+}
 
 interface TaskRow {
   id: number;
@@ -52,6 +71,7 @@ interface ClaimRow {
   worktree: string | null;
   released_at: number | null;
   release_reason: ReleaseReason | null;
+  contract_snapshot: string | null;
 }
 
 export interface EngineOptions {
@@ -79,6 +99,7 @@ export interface UpdateTaskInput {
   title?: string;
   description?: string;
   priority?: number;
+  parentId?: number | null;
   contract?: unknown;
   files?: string[];
   verifyCmd?: string | null;
@@ -102,6 +123,62 @@ const MAX_LEASE_SEC = 24 * 60 * 60;
 function matchesHint(hint: string, actor: Actor): boolean {
   const h = hint.toLowerCase();
   return h === actor.id.toLowerCase() || (actor.provider !== undefined && h === actor.provider.toLowerCase());
+}
+
+const clip = (s: string): string => (s.length > 80 ? `${s.slice(0, 77)}...` : s);
+
+/** Readable differences between the contract a previous holder saw and the current one. */
+function diffContract(snapshot: string | null, after: Contract): ContractChange[] {
+  if (!snapshot) return [];
+  let before: Contract;
+  try {
+    before = parseContract(JSON.parse(snapshot));
+  } catch {
+    return [];
+  }
+  const out: ContractChange[] = [];
+  if ((before.objective ?? '') !== (after.objective ?? '')) {
+    out.push({ field: 'objective', detail: `${clip(before.objective ?? '(none)')} -> ${clip(after.objective ?? '(none)')}` });
+  }
+  if ((before.notes ?? '') !== (after.notes ?? '')) {
+    out.push({ field: 'notes', detail: `${clip(before.notes ?? '(none)')} -> ${clip(after.notes ?? '(none)')}` });
+  }
+  const lists: Array<[string, string[], string[]]> = [
+    ['files', before.scope.files, after.scope.files],
+    ['inputs', before.inputs, after.inputs],
+    ['outputs', before.outputs, after.outputs],
+    ['constraints', before.constraints, after.constraints],
+    ['interfaces', before.interfaces, after.interfaces],
+    ['acceptance', before.acceptance, after.acceptance],
+  ];
+  for (const [field, oldList, newList] of lists) {
+    for (const item of oldList) if (!newList.includes(item)) out.push({ field, detail: `- ${clip(item)}` });
+    for (const item of newList) if (!oldList.includes(item)) out.push({ field, detail: `+ ${clip(item)}` });
+  }
+  return out;
+}
+
+/** Trim, drop empties and dedupe while keeping the writer's order. */
+function cleanList(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const item = raw.trim();
+    if (!item || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+function parseList(json: string | undefined): string[] {
+  if (!json) return [];
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -212,6 +289,29 @@ export class Engine {
     };
   }
 
+  private handoffView(h: HandoffRow): HandoffView {
+    return {
+      taskId: h.task_id,
+      epoch: h.epoch,
+      agentId: h.created_by,
+      done: h.done,
+      remaining: h.remaining,
+      decisions: parseList(h.decisions),
+      watchOut: h.watch_out,
+      files: parseList(h.files),
+      verify: h.verify,
+      branch: h.branch,
+      createdAt: h.created_at,
+      updatedAt: h.updated_at,
+    };
+  }
+
+  /** The most recent handoff for a task, from any claim. */
+  private handoffOf(taskId: number): HandoffView | null {
+    const row = this.one<HandoffRow>('SELECT * FROM handoff WHERE task_id = ? ORDER BY updated_at DESC, claim_id DESC LIMIT 1', taskId);
+    return row ? this.handoffView(row) : null;
+  }
+
   /** A leaf is done when it is marked done. A container is done when all its children are. */
   private effectiveDone(id: number): boolean {
     const r = this.row(id);
@@ -255,6 +355,7 @@ export class Engine {
       isContainer,
       ready: r.status === 'todo' && !isContainer && waitingOn.length === 0 && !claimRow,
       claim: claimRow ? this.claimView(claimRow) : null,
+      handoff: this.handoffOf(r.id),
       stale: claimRow ? claimRow.lease_expires_at <= this.clock.now() : false,
       progress: isContainer
         ? { done: kids.filter((k) => this.effectiveDone(k.id)).length, total: kids.length }
@@ -274,7 +375,16 @@ export class Engine {
   }
 
   private endClaim(c: ClaimRow, reason: ReleaseReason): void {
-    this.run('UPDATE claim SET released_at = ?, release_reason = ? WHERE id = ?', this.clock.now(), reason, c.id);
+    // Snapshot what the holder was working against; the next claim diffs it against
+    // the current contract. A released claim is the only record of an older plan.
+    const task = this.row(c.task_id);
+    this.run(
+      'UPDATE claim SET released_at = ?, release_reason = ?, contract_snapshot = ? WHERE id = ?',
+      this.clock.now(),
+      reason,
+      task.contract,
+      c.id,
+    );
   }
 
   private upsertAgent(actor: Actor, worktree?: string): void {
@@ -413,6 +523,20 @@ export class Engine {
         sets.push('priority = ?');
         vals.push(patch.priority);
         changed.push('priority');
+      }
+      if (patch.parentId !== undefined) {
+        if (patch.parentId === id) throw new OpenTaskError('E_INVALID_INPUT', 'a task cannot be its own parent');
+        if (patch.parentId !== null) {
+          this.row(patch.parentId); // E_NOT_FOUND if it does not exist
+          let cursor: number | null = patch.parentId;
+          while (cursor !== null) {
+            if (cursor === id) throw new OpenTaskError('E_CYCLE', `moving ${id} under ${patch.parentId} would create a cycle`);
+            cursor = this.row(cursor).parent_id;
+          }
+        }
+        sets.push('parent_id = ?');
+        vals.push(patch.parentId);
+        changed.push('parent');
       }
       if (patch.contract !== undefined || patch.files !== undefined) {
         const base = patch.contract !== undefined ? parseContract(patch.contract) : parseContract(JSON.parse(row.contract));
@@ -752,6 +876,8 @@ export class Engine {
         claim: this.claimView(claim),
         task: this.view(this.row(taskId)),
         previous,
+        handoff: this.handoffOf(taskId),
+        contractDiff: diffContract(previousRow?.contract_snapshot ?? null, contract),
         warnings: files.length === 0 ? ['no_file_scope'] : [],
       };
     });
@@ -778,6 +904,80 @@ export class Engine {
       }
       this.event(actor, 'task.note', taskId, { text });
       return claim && holds ? this.renew(claim, row, actor) : null;
+    });
+  }
+
+  /**
+   * Record the structured handoff for the claim the actor holds. Writing it again
+   * replaces fields that are present and keeps the rest, so an agent can refine it.
+   */
+  setHandoff(actor: Actor, taskId: number, input: HandoffInput): HandoffView {
+    return this.tx(() => {
+      const claim = this.activeClaim(taskId);
+      if (!claim) {
+        throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} has no active claim, so there is nobody to hand off to`, {
+          taskId,
+        });
+      }
+      assertCan(actor, 'task.handoff', { ownsClaim: claim.agent_id === actor.id });
+      if (Object.values(input).every((v) => v === undefined)) {
+        throw new OpenTaskError('E_INVALID_INPUT', 'a handoff needs at least one field');
+      }
+
+      const existing = this.one<HandoffRow>('SELECT * FROM handoff WHERE claim_id = ?', claim.id);
+      const now = this.clock.now();
+      const done = input.done === undefined ? (existing?.done ?? '') : input.done.trim();
+      const remaining = input.remaining === undefined ? (existing?.remaining ?? '') : input.remaining.trim();
+      const decisions = input.decisions === undefined ? (existing?.decisions ?? '[]') : JSON.stringify(cleanList(input.decisions));
+      const watchOut = input.watchOut === undefined ? (existing?.watch_out ?? '') : input.watchOut.trim();
+      const files = input.files === undefined ? (existing?.files ?? '[]') : JSON.stringify(cleanList(input.files));
+      const verify = input.verify === undefined ? (existing?.verify ?? null) : input.verify;
+      const branch = input.branch === undefined ? (existing?.branch ?? null) : input.branch;
+
+      if (existing) {
+        this.run(
+          `UPDATE handoff SET done = ?, remaining = ?, decisions = ?, watch_out = ?, files = ?,
+                              verify = ?, branch = ?, updated_at = ?
+           WHERE claim_id = ?`,
+          done,
+          remaining,
+          decisions,
+          watchOut,
+          files,
+          verify,
+          branch,
+          now,
+          claim.id,
+        );
+      } else {
+        this.run(
+          `INSERT INTO handoff (claim_id, task_id, epoch, done, remaining, decisions, watch_out, files,
+                                verify, branch, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          claim.id,
+          taskId,
+          claim.epoch,
+          done,
+          remaining,
+          decisions,
+          watchOut,
+          files,
+          verify,
+          branch,
+          actor.id,
+          now,
+          now,
+        );
+      }
+
+      const changed = Object.entries(input)
+        .filter(([, v]) => v !== undefined)
+        .map(([k]) => k);
+      this.event(actor, 'task.handoff', taskId, { epoch: claim.epoch, fields: changed });
+
+      const view = this.handoffOf(taskId);
+      if (!view) throw new OpenTaskError('E_INTERNAL', 'handoff vanished inside its own transaction');
+      return view;
     });
   }
 

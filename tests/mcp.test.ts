@@ -98,7 +98,7 @@ describe('mcp server', () => {
     }
   });
 
-  it('exposes exactly the nine agent tools, and no human decision tool', async () => {
+  it('exposes exactly the ten agent tools, and no human decision tool', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOLS].sort());
 
@@ -139,6 +139,29 @@ describe('mcp server', () => {
     const notOwner = await call('submit', { id: 2, summary: 'nope' });
     expect(notOwner.isError).toBe(true);
     expect(notOwner.json.error.code).toBe('E_NOT_OWNER');
+  });
+
+  it('records a structured handoff through the server and shows it on the task', async () => {
+    const claimed = await call('claim', { id: 2, files: ['src/other/**'] });
+    expect(claimed.isError).toBe(false);
+
+    const handoff = await call('handoff', {
+      id: 2,
+      done: 'the parser',
+      remaining: 'the writer',
+      decisions: ['snapshot at release'],
+      watch_out: 'do not rewrite the event log',
+      files: ['src/other/parser.ts'],
+      verify: 'pnpm test other',
+      branch: 'ot-2',
+    });
+    expect(handoff.isError).toBe(false);
+    expect(handoff.json.done).toBe('the parser');
+    expect(handoff.json.decisions).toEqual(['snapshot at release']);
+
+    const shown = await call('show', { id: 2 });
+    expect(shown.json.task.handoff.watchOut).toBe('do not rewrite the event log');
+    expect(shown.json.task.handoff.branch).toBe('ot-2');
   });
 
   it('takes identity from OPENTASK_AGENT, never from a tool argument', async () => {
