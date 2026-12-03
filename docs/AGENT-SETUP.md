@@ -88,9 +88,18 @@ opentask approve <id> -r           # setujui draft rencana dari agent
 opentask review <id> approve       # atau: reject -m "alasan"
 opentask release <id>              # ambil paksa task dari agent
 opentask log                       # aktivitas terbaru
+opentask doctor                    # diagnosis bila papan tidak terlihat benar
 ```
 
 ## 6. Memecahkan masalah
+
+Mulai dari `opentask doctor` (tambahkan `--json` untuk skrip):
+
+```bash
+opentask doctor
+```
+
+Satu baris per pemeriksaan: versi Node, lokasi dan mode database, git common dir, schema database vs versi CLI, skills di `.claude/skills` dan `.agents/skills`, identitas efektif (`OPENTASK_AGENT`, `--as`, atau nama turunan), dan claim yang sedang aktif. Exit 0 bila tidak ada kegagalan, exit 1 bila ada; tiap kegagalan disertai baris `fix:`. Perintah ini hanya membaca: tidak memigrasi, tidak membuat task, tidak melepas claim.
 
 | Gejala | Penyebab umum |
 |---|---|

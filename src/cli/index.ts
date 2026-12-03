@@ -9,6 +9,7 @@ import { installSkills, upsertAgentsBlock, type SkillsTarget } from './init.js';
 import { startMcpServer } from '../mcp/index.js';
 import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
+import { renderDoctor, runDoctor } from './doctor.js';
 import {
   displayOf,
   fmtClock,
@@ -350,6 +351,20 @@ program
       emit(ctx, r, () => (r.length ? r.map((x) => `${makeStyle().warn('↺')} ${ref(x.taskId)} from ${x.agentId}`).join('\n') : makeStyle().muted('Nothing expired.')));
     }),
   );
+
+program
+  .command('doctor')
+  .description('Diagnose the board: database location, schema, skills, identity and active agents')
+  .action((_o: unknown, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<Global>();
+    try {
+      const report = runDoctor(process.cwd(), { as: opts.as });
+      console.log(opts.json ? JSON.stringify(report, null, 2) : renderDoctor(report));
+      if (!report.ok) process.exitCode = 1;
+    } catch (e) {
+      fail(e, Boolean(opts.json));
+    }
+  });
 
 program
   .command('board')
