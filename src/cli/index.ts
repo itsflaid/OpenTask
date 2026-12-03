@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openDb } from '../db/open.js';
 import { Engine, HUMAN, type Actor, type TaskView } from './runtime.js';
@@ -10,6 +11,8 @@ import { startMcpServer } from '../mcp/index.js';
 import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
 import { renderDoctor, runDoctor } from './doctor.js';
+import { startWork } from './work.js';
+import { exportPlan, parsePlan, type PlanTask } from './markdown.js';
 import {
   displayOf,
   fmtClock,
@@ -27,6 +30,7 @@ interface Ctx {
   actor: Actor;
   json: boolean;
   worktreeRoot: string;
+  mode: 'env' | 'git' | 'local';
   now: number;
 }
 
@@ -53,7 +57,7 @@ function context(cmd: Command, who: 'human' | 'agent'): Ctx {
   const engine = new Engine(db);
   const env = opts.as ? { ...process.env, OPENTASK_AGENT: opts.as } : process.env;
   const actor = who === 'human' ? HUMAN : resolveAgentActor(env, loc.worktreeRoot);
-  return { engine, actor, json: Boolean(opts.json), worktreeRoot: loc.worktreeRoot, now: engine.clock.now() };
+  return { engine, actor, json: Boolean(opts.json), worktreeRoot: loc.worktreeRoot, mode: loc.mode, now: engine.clock.now() };
 }
 
 function emit(ctx: Ctx, data: unknown, text: () => string): void {
@@ -220,6 +224,7 @@ program
   .option('--title <text>')
   .option('-d, --desc <text>')
   .option('-p, --priority <0-3>')
+  .option('--parent <id>', 'move the task under a parent ("none" for top level)')
   .option('--files <glob>', 'replace the file scope (repeatable)', collect)
   .option('--verify <cmd>')
   .option('--for <agent>')
@@ -229,6 +234,7 @@ program
         title: o.title as string | undefined,
         description: o.desc as string | undefined,
         priority: o.priority === undefined ? undefined : Number(o.priority),
+        parentId: o.parent === undefined ? undefined : o.parent === 'none' ? null : parseId(o.parent as string),
         files: o.files as string[] | undefined,
         verifyCmd: o.verify as string | undefined,
         assigneeHint: o.for as string | undefined,
@@ -353,6 +359,190 @@ program
   );
 
 program
+  .command('work <id>')
+  .description('Create a worktree and branch for a task, claim it, and show how to start there')
+  .option('--as <name>', 'agent name that will hold the claim (default: derived from the folder)')
+  .option('--branch <name>', 'branch to create (default ot-<id>)')
+  .option('--path <dir>', 'worktree path (default a sibling of the current worktree)')
+  .option('--from <ref>', 'commit, branch or tag to start from', 'HEAD')
+  .option('--files <glob>', 'file or glob the claim will edit (repeatable); defaults to the contract scope', collect)
+  .option('--lease <dur>', 'lease length, for example 30m (default 30m)')
+  .action(
+    act('human', (ctx, id: string, o: { as?: string; branch?: string; path?: string; from: string; files?: string[]; lease?: string }) => {
+      const taskId = parseId(id);
+      if (ctx.mode !== 'git') throw new OpenTaskError('E_INVALID_INPUT', 'opentask work needs a git repository; run it inside one');
+      const fallback = path.join(path.dirname(ctx.worktreeRoot), `${path.basename(ctx.worktreeRoot)}-ot${taskId}`);
+      const worktree = path.resolve(process.cwd(), o.path ?? fallback);
+      const r = startWork(ctx.engine, taskId, {
+        repoRoot: ctx.worktreeRoot,
+        worktree,
+        branch: o.branch ?? `ot-${taskId}`,
+        from: o.from,
+        as: o.as,
+        files: o.files,
+        leaseSec: o.lease ? parseDuration(o.lease) : undefined,
+      });
+      emit(ctx, r, () => {
+        const st = makeStyle();
+        const lines = [
+          `${st.ok('✓')} worktree  ${st.dim(r.worktree)}`,
+          `${st.ok('✓')} branch    ${r.branch}  ${st.muted(`from ${r.from}`)}`,
+          `${st.ok('✓')} claimed   ${renderTaskLine(r.task, ctx.now)}`,
+        ];
+        if (r.warnings.includes('no_file_scope')) lines.push(st.warn('  no file scope declared, so collisions cannot be detected. Pass --files.'));
+        lines.push('', st.muted('Next:'), `  cd "${r.worktree}"`, `  launch your agent there with ${st.accent(`OPENTASK_AGENT=${r.agent}`)}`);
+        return lines.join('\n');
+      });
+    }, true),
+  );
+
+function resolveRef(map: Map<string, number>, raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const m = /^(?:ot-)?(\d+)$/i.exec(raw.trim());
+  return m ? map.get(`OT-${m[1]}`) : undefined;
+}
+
+/** Return the ref that closes a cycle in one of the plan's ref graphs, or null. */
+function planCycle(plan: PlanTask[], edges: (t: PlanTask) => string[]): string | null {
+  const byRef = new Map(plan.map((t) => [t.ref, t]));
+  const state = new Map<string, 1 | 2>();
+  const visit = (ref: string): string | null => {
+    const seen = state.get(ref);
+    if (seen === 1) return ref;
+    if (seen === 2) return null;
+    state.set(ref, 1);
+    for (const target of edges(byRef.get(ref) as PlanTask)) {
+      const m = /^(?:ot-)?(\d+)$/i.exec(target.trim());
+      if (!m) continue;
+      const key = `OT-${m[1]}`;
+      if (!byRef.has(key)) continue;
+      const found = visit(key);
+      if (found) return found;
+    }
+    state.set(ref, 2);
+    return null;
+  };
+  for (const task of plan) {
+    const found = visit(task.ref);
+    if (found) return found;
+  }
+  return null;
+}
+
+function handoffNote(t: PlanTask): string | null {
+  const h = t.handoff;
+  if (!h) return null;
+  const parts: string[] = [];
+  if (h.done) parts.push(`done: ${h.done}`);
+  if (h.remaining) parts.push(`remaining: ${h.remaining}`);
+  if (h.decisions?.length) parts.push(`decisions: ${h.decisions.join('; ')}`);
+  if (h.watchOut) parts.push(`watch out: ${h.watchOut}`);
+  if (h.files?.length) parts.push(`files: ${h.files.join(' ')}`);
+  if (h.verify) parts.push(`verify: ${h.verify}`);
+  if (h.branch) parts.push(`branch: ${h.branch}`);
+  return parts.length ? `handoff imported from plan: ${parts.join(' | ')}` : null;
+}
+
+program
+  .command('export [id]')
+  .description('Write the plan, or one task with its subtasks, as markdown that opentask import can read')
+  .option('-o, --out <file>', 'write to this file instead of stdout')
+  .action(
+    act('human', (ctx, id: string | undefined, o: { out?: string }) => {
+      const rootId = id ? parseId(id) : undefined;
+      if (rootId !== undefined) ctx.engine.getTask(rootId);
+      const views = ctx.engine.listTasks();
+      const markdown = exportPlan(views, rootId);
+      if (o.out) {
+        const file = path.resolve(process.cwd(), o.out);
+        writeFileSync(file, markdown, 'utf8');
+        emit(ctx, { file }, () => `${makeStyle().ok('✓')} exported  ${makeStyle().dim(file)}`);
+      } else {
+        process.stdout.write(markdown);
+      }
+    }),
+  );
+
+program
+  .command('import <file>')
+  .description('Create tasks from an exported plan. New tasks are drafts unless --approve is given.')
+  .option('--approve', 'approve the imported tasks so agents may take them')
+  .action(
+    act('human', (ctx, file: string, o: { approve?: boolean }) => {
+      const source = path.resolve(process.cwd(), file);
+      let markdown: string;
+      try {
+        markdown = readFileSync(source, 'utf8');
+      } catch {
+        throw new OpenTaskError('E_INVALID_INPUT', `cannot read ${source}`);
+      }
+      const plan = parsePlan(markdown);
+      if (plan.length === 0) throw new OpenTaskError('E_INVALID_INPUT', `no tasks found in ${source}; expected "## OT-1  Title" headers`);
+      if (plan.some((t) => !t.title)) throw new OpenTaskError('E_INVALID_INPUT', 'every task in the plan needs a title');
+      const refs = new Set<string>();
+      for (const t of plan) {
+        if (refs.has(t.ref)) throw new OpenTaskError('E_INVALID_INPUT', `${t.ref} appears more than once in ${source}`);
+        refs.add(t.ref);
+      }
+      const parentCycle = planCycle(plan, (t) => (t.parent ? [t.parent] : []));
+      if (parentCycle) throw new OpenTaskError('E_CYCLE', `the plan would make ${parentCycle} its own ancestor`);
+      const needsCycle = planCycle(plan, (t) => t.needs);
+      if (needsCycle) throw new OpenTaskError('E_CYCLE', `the plan has a dependency cycle through ${needsCycle}`);
+
+      const map = new Map<string, number>();
+      const created: Array<{ ref: string; id: number; title: string }> = [];
+      for (const t of plan) {
+        const v = ctx.engine.createTask(ctx.actor, {
+          title: t.title,
+          description: t.description,
+          priority: Number.isInteger(t.priority) ? t.priority : 2,
+          files: t.contract.files,
+          verifyCmd: t.verify,
+          assigneeHint: t.assignee,
+          draft: !o.approve,
+          contract: {
+            objective: t.contract.objective,
+            inputs: t.contract.inputs,
+            outputs: t.contract.outputs,
+            constraints: t.contract.constraints,
+            interfaces: t.contract.interfaces,
+            acceptance: t.contract.acceptance,
+            notes: t.contract.notes,
+          },
+        });
+        map.set(t.ref, v.id);
+        created.push({ ref: t.ref, id: v.id, title: v.title });
+      }
+
+      const unresolved: Array<{ ref: string; target: string; kind: 'parent' | 'needs' }> = [];
+      for (const t of plan) {
+        const id = map.get(t.ref);
+        if (id === undefined) continue;
+        const parent = resolveRef(map, t.parent);
+        if (t.parent && parent === undefined) unresolved.push({ ref: t.ref, target: t.parent, kind: 'parent' });
+        if (parent !== undefined) ctx.engine.updateTask(ctx.actor, id, { parentId: parent });
+        for (const need of t.needs) {
+          const dep = resolveRef(map, need);
+          if (dep === undefined) unresolved.push({ ref: t.ref, target: need, kind: 'needs' });
+          else ctx.engine.addDependency(ctx.actor, id, dep);
+        }
+        const note = handoffNote(t);
+        if (note) ctx.engine.addNote(ctx.actor, id, note);
+      }
+
+      const warnings = unresolved.map((u) => `${u.ref} refers to ${u.target} (${u.kind}), which is not in the file`);
+      emit(ctx, { imported: created, unresolved, approved: Boolean(o.approve) }, () => {
+        const st = makeStyle();
+        const lines = [`${st.ok('✓')} imported ${created.length} ${created.length === 1 ? 'task' : 'tasks'} from ${st.dim(source)}${o.approve ? '' : st.muted(' (drafts)')}`];
+        for (const c of created) lines.push(`  ${ref(c.id)}  ${c.title}`);
+        for (const w of warnings) lines.push(st.warn(`  ${w}`));
+        if (!o.approve) lines.push('', st.muted('Approve them with: opentask approve <id>'));
+        return lines.join('\n');
+      });
+    }),
+  );
+
+program
   .command('doctor')
   .description('Diagnose the board: database location, schema, skills, identity and active agents')
   .action((_o: unknown, cmd: Command) => {
@@ -440,7 +630,22 @@ agent
         const st = makeStyle();
         const lines = [`${st.ok('✓')} claimed ${renderTaskLine(r.task, ctx.now)}`];
         if (r.previous) {
-          lines.push(st.warn(`  taken over from ${r.previous.agentId} (${r.previous.reason ?? 'released'}). Read the notes: opentask agent show ${r.task.id}`));
+          lines.push(st.warn(`  taken over from ${r.previous.agentId} (${r.previous.reason ?? 'released'}).`));
+        }
+        if (r.handoff) {
+          const h = r.handoff;
+          lines.push(st.muted(`  handoff from ${h.agentId} (epoch ${h.epoch}):`));
+          if (h.done) lines.push(st.muted(`    done      ${h.done}`));
+          if (h.remaining) lines.push(st.muted(`    remaining ${h.remaining}`));
+          if (h.verify) lines.push(st.muted(`    verify    ${h.verify}`));
+          if (h.branch) lines.push(st.muted(`    branch    ${h.branch}`));
+          if (h.decisions.length) lines.push(st.muted(`    decisions ${h.decisions.join('; ')}`));
+          if (h.watchOut) lines.push(st.muted(`    watch out ${h.watchOut}`));
+          lines.push(st.muted(`    full handoff: opentask agent show ${r.task.id}`));
+        }
+        if (r.contractDiff.length) {
+          lines.push(st.warn(`  contract changed since ${r.previous?.agentId ?? 'the previous claim'}:`));
+          for (const c of r.contractDiff) lines.push(st.warn(`    ${c.field}  ${c.detail}`));
         }
         if (r.warnings.includes('no_file_scope')) lines.push(st.warn('  no file scope declared, so collisions cannot be detected. Use --files.'));
         return lines.join('\n');
@@ -456,6 +661,38 @@ agent
       const r = ctx.engine.addNote(ctx.actor, parseId(id), text.join(' '));
       emit(ctx, r ?? { ok: true }, () => (r?.contractChanged ? makeStyle().warn('✓ noted. The contract changed since you last read it: run "opentask agent show".') : makeStyle().ok('✓ noted')));
     }),
+  );
+
+agent
+  .command('handoff <id>')
+  .description('Record the structured handoff for the task you hold: what is done, what is left, and the traps')
+  .option('--done <text>', 'what is finished and where it lives')
+  .option('--remaining <text>', 'what is left, in the order you would do it')
+  .option('--decision <text>', 'a decision and why (repeatable)', collect)
+  .option('--watch-out <text>', 'a trap the next agent should know (repeatable)', collect)
+  .option('--files <path>', 'a file you changed or created (repeatable)', collect)
+  .option('--verify <cmd>', 'the exact command that shows the current state')
+  .option('--branch <name>', 'branch or stash you left the work on')
+  .action(
+    act(
+      'agent',
+      (
+        ctx,
+        id: string,
+        o: { done?: string; remaining?: string; decision?: string[]; watchOut?: string[]; files?: string[]; verify?: string; branch?: string },
+      ) => {
+        const h = ctx.engine.setHandoff(ctx.actor, parseId(id), {
+          done: o.done,
+          remaining: o.remaining,
+          decisions: o.decision,
+          watchOut: o.watchOut?.join('\n'),
+          files: o.files,
+          verify: o.verify,
+          branch: o.branch,
+        });
+        emit(ctx, h, () => `${makeStyle().ok('✓')} handoff recorded  ${ref(h.taskId)}  epoch ${h.epoch}`);
+      },
+    ),
   );
 
 agent

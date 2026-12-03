@@ -90,4 +90,28 @@ CREATE INDEX event_task ON event(task_id, id);
 INSERT INTO meta(key, value) VALUES ('created_with', '0.0.1');
 `,
   },
+  {
+    version: 2,
+    name: 'handoff',
+    sql: `
+ALTER TABLE claim ADD COLUMN contract_snapshot TEXT;
+
+CREATE TABLE handoff (
+  claim_id   INTEGER PRIMARY KEY REFERENCES claim(id) ON DELETE CASCADE,
+  task_id    INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  epoch      INTEGER NOT NULL,
+  done       TEXT NOT NULL DEFAULT '',
+  remaining  TEXT NOT NULL DEFAULT '',
+  decisions  TEXT NOT NULL DEFAULT '[]',
+  watch_out  TEXT NOT NULL DEFAULT '',
+  files      TEXT NOT NULL DEFAULT '[]',
+  verify     TEXT,
+  branch     TEXT,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX handoff_task ON handoff(task_id);
+`,
+  },
 ];

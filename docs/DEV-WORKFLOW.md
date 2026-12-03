@@ -24,11 +24,11 @@ Run `opentask agents` and `opentask list` again before you claim anything, and w
 6. **Note as you go.** `opentask agent note <id> "<what you did, what is next>"` after each meaningful step. It keeps your lease alive. After 30 minutes without a note, another agent may take the task.
 7. **To tell another agent something**, you cannot write on a task you do not hold. Create a draft addressed to them (`opentask agent add "for opencode#2: <title>" -d "<message>"`), or tell the human. There is no inbox: the other agent sees it only when it runs `opentask list`, so **run `opentask list` after every task and look for drafts addressed to you** (title starting `for <your name>:`). Do not assume the other agent has read your notes.
 8. **Only a human approves, rejects, cancels, reopens or marks done.** Do not try. Do not change the scope, contract or dependencies of tasks you did not create. Anything you add with `opentask agent add` is a draft until a human approves it.
-9. **Never leave a task claimed and walk away.** Finished: submit. Stopping early: `opentask agent release <id> -m "<handoff>"` (see `skills/opentask-handoff/SKILL.md`). Stuck on something outside the repo: `opentask agent block <id> -m "<what you need>"`.
+9. **Never leave a task claimed and walk away.** Finished: submit. Stopping early: write the structured handoff (`opentask agent handoff <id> --done ... --remaining ... --watch-out ...`), then `opentask agent release <id> -m "<one line>"` (see `skills/opentask-handoff/SKILL.md`). Stuck on something outside the repo: `opentask agent block <id> -m "<what you need>"`.
 
 ## Work
 
-1. `opentask agent show <id>`: read the contract, the acceptance criteria and the notes. If the claim said `taken over from ...`, read the handoff first.
+1. `opentask agent show <id>`: read the contract, the acceptance criteria, the last handoff and the notes. If the claim said `taken over from ...`, read the handoff and any `contractDiff` first.
 2. Before touching `src/core` or `src/db`, read `.claude/skills/dev-engine-invariants/SKILL.md`. Adding a command: `dev-add-command`. Changing the schema: `dev-add-migration`.
 3. Do the work. Write tests for new behavior and for the nearest way it could be abused.
 4. **Verify with `pnpm check`** (typecheck and all tests) unless the task names another command. It must pass in your worktree. Vitest alone does not typecheck.

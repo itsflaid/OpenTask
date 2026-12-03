@@ -14,7 +14,7 @@ Sumber kebenaran adalah fungsi `can()` di `src/core/permissions.ts`; tabel ini a
 | `task.cancel` | ✓ | | |
 | `task.reopen` | ✓ | | |
 | `task.claim` | ✓ | ✓ (sesuai `assignee_hint`) | |
-| `task.touch`, `task.release` | ✓ | hanya pemegang claim | |
+| `task.touch`, `task.release`, `task.handoff` | ✓ | hanya pemegang claim | |
 | `task.block` | ✓ | hanya pemegang claim | |
 | `task.unblock` | ✓ | | |
 | `task.submit` | ✓ | hanya pemegang claim | |

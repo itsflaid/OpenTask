@@ -18,6 +18,7 @@ export const MCP_TOOLS = [
   'show',
   'claim',
   'note',
+  'handoff',
   'release',
   'block',
   'submit',
@@ -133,6 +134,36 @@ export function createMcpServer(ctx: McpContext): McpServer {
   );
 
   server.registerTool(
+    'handoff',
+    {
+      description:
+        'Record the structured handoff for the task you hold: what is done, what is left, the traps, and how to verify.',
+      inputSchema: {
+        id: idSchema,
+        done: z.string().optional().describe('What is finished and where it lives'),
+        remaining: z.string().optional().describe('What is left, in the order you would do it'),
+        decisions: z.array(z.string()).optional().describe('A decision and why'),
+        watch_out: z.string().optional().describe('A trap the next agent should know'),
+        files: z.array(z.string()).optional().describe('Files you changed or created'),
+        verify: z.string().optional().describe('The exact command that shows the current state'),
+        branch: z.string().optional().describe('Branch or stash you left the work on'),
+      },
+    },
+    ({ id, done, remaining, decisions, watch_out, files, verify, branch }) =>
+      guard(() =>
+        engine.setHandoff(actor, id, {
+          done,
+          remaining,
+          decisions,
+          watchOut: watch_out,
+          files,
+          verify,
+          branch,
+        }),
+      ),
+  );
+
+  server.registerTool(
     'release',
     {
       description: 'Give the task back with a handoff message so the next agent can continue.',
@@ -194,7 +225,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
 
 /**
  * Start the stdio server. The process is the server: there is no daemon, and the
- * tool surface is the nine agent operations in `MCP_TOOLS`.
+ * tool surface is the ten agent operations in `MCP_TOOLS`.
  */
 export async function startMcpServer(
   env: NodeJS.ProcessEnv = process.env,

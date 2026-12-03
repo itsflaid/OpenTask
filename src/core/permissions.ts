@@ -12,6 +12,7 @@ export type Action =
   | 'task.claim'
   | 'task.touch'
   | 'task.release'
+  | 'task.handoff'
   | 'task.block'
   | 'task.unblock'
   | 'task.submit'
@@ -49,6 +50,7 @@ export function can(actor: Actor, action: Action, ctx: PermissionContext = {}): 
           );
         case 'task.touch':
         case 'task.release':
+        case 'task.handoff':
         case 'task.block':
         case 'task.submit':
           return ctx.ownsClaim === true;

@@ -16,7 +16,7 @@ OpenTask is the shared task board for every agent and human working in this repo
 
 1. **Find work.** `opentask agent ready` lists tasks you may take, highest priority first. A task that is not listed is waiting on a dependency, held by someone else, blocked, or not approved yet. Do not work on it.
 2. **Claim it.** `opentask agent claim <id> --files "<glob>" --files "<glob>"`. List every file or folder you expect to edit. Be specific: `src/api/auth/**`, not `src/**`. A wider scope blocks other agents for no reason.
-3. **Read the contract.** `opentask agent show <id>` prints the objective, file scope, constraints, acceptance criteria and recent notes. If the claim output says `taken over from ...`, the notes explain what the previous agent left behind. Read them before touching anything.
+3. **Read the contract and the handoff.** `opentask agent show <id>` prints the objective, file scope, constraints, acceptance criteria, the last structured handoff and recent notes. If the claim output says `taken over from ...`, it also prints the previous agent's handoff and any `contractDiff`; read both before touching anything.
 4. **Work inside the scope.** Edit only files you declared. If you need a file outside your scope, stop and read "When something goes wrong".
 5. **Report progress.** `opentask agent note <id> "<what you finished, what is next>"` after each meaningful step. Every note renews your lease. A lease is 30 minutes by default, and a task whose lease runs out can be taken by another agent. If a note replies that the contract changed, run `opentask agent show <id>` again before continuing.
 6. **Finish.** Run the task's verify command (shown in the contract). Only if it passes: `opentask agent submit <id> -m "<what you did and the evidence>"`. Include the command you ran and its result in the message. Submitting sends the task to a human. It does not mark it done.
@@ -36,7 +36,7 @@ OpenTask is the shared task board for every agent and human working in this repo
 
 **The task is bigger than described.** Do not widen it on your own. Propose follow-up work with `opentask agent add "<title>" --parent <id> --accept "<criterion>"`. It stays a draft until a human approves it.
 
-**You must stop before finishing.** `opentask agent release <id> -m "<state of the work>"` (see the `opentask-handoff` skill for what to write). Never leave a task claimed and walk away.
+**You must stop before finishing.** Write the structured handoff first: `opentask agent handoff <id> --done "<what works>" --remaining "<what is left>" --watch-out "<trap>"`, then `opentask agent release <id> -m "<state of the work>"` (see the `opentask-handoff` skill for every field). Never leave a task claimed and walk away.
 
 **You are blocked by something outside the repo** (missing key, unclear requirement, broken service): `opentask agent block <id> -m "<what you need>"`.
 

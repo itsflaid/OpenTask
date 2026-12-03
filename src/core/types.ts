@@ -32,6 +32,38 @@ export interface ClaimView {
   scope: string[];
 }
 
+/** Structured handoff written by the holder of a claim, so the next agent starts informed. */
+export interface HandoffView {
+  taskId: number;
+  epoch: number;
+  agentId: string;
+  done: string;
+  remaining: string;
+  decisions: string[];
+  watchOut: string;
+  files: string[];
+  verify: string | null;
+  branch: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface HandoffInput {
+  done?: string;
+  remaining?: string;
+  decisions?: string[];
+  watchOut?: string;
+  files?: string[];
+  verify?: string | null;
+  branch?: string | null;
+}
+
+/** One human-readable line of difference between the contract an agent worked under and the current one. */
+export interface ContractChange {
+  field: string;
+  detail: string;
+}
+
 export interface TaskView {
   id: number;
   parentId: number | null;
@@ -58,6 +90,8 @@ export interface TaskView {
   /** Todo, leaf, every dependency done, nobody holds it. */
   ready: boolean;
   claim: ClaimView | null;
+  /** Latest structured handoff, from any past claim. */
+  handoff: HandoffView | null;
   /** A claim exists and its lease has run out but nobody has reaped it yet. */
   stale: boolean;
   /** Direct children, only for containers. */
@@ -76,6 +110,10 @@ export interface ClaimResult {
   claim: ClaimView;
   task: TaskView;
   previous: PreviousClaim | null;
+  /** Handoff left by the previous holder, if any. */
+  handoff: HandoffView | null;
+  /** Contract changes since the previous claim, when a snapshot exists. */
+  contractDiff: ContractChange[];
   warnings: string[];
 }
 

@@ -27,9 +27,11 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Atomic claims, leases, recovery of abandoned work, file scopes | working, tested across real processes |
 | Human and agent permissions, draft proposals, review gate | working |
 | `opentask init` (AGENTS.md block, agent skills) | working |
-| MCP server (`opentask mcp`, nine agent tools) | working |
+| MCP server (`opentask mcp`, ten agent tools) | working |
 | `opentask doctor`, orphan-claim cleanup via `reap` | working |
-| Structured handoff, markdown export | planned, V0.3 |
+| `opentask work`: worktree, branch and claim in one step | working |
+| Structured handoff, contract snapshot and diff | working |
+| Markdown export and import of plans | working |
 | Running the verify command and keeping evidence | planned, V0.4 |
 | Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
 
@@ -59,6 +61,13 @@ opentask list
 ```
 
 Start each agent in its own git worktree, with a name:
+
+```bash
+opentask work 1 --as opencode#1     # worktree, branch and claim in one step
+(cd ../your-repo-ot1 && OPENTASK_AGENT=opencode#1 opencode)
+```
+
+Or make the worktree yourself:
 
 ```bash
 git worktree add ../your-repo-a -b a
@@ -99,17 +108,19 @@ Human (run these in your own terminal):
 | Command | Purpose |
 |---|---|
 | `init` | Set up database, AGENTS.md block and skills |
-| `add`, `edit`, `dep add\|rm` | Create and shape tasks |
+| `add`, `edit`, `dep add\|rm` | Create and shape tasks (`edit --parent` moves one) |
 | `list`, `show`, `ready`, `log`, `agents` | Look at the board |
 | `approve [-r]` | Approve agent drafts |
 | `review <id> approve\|reject` | Decide on submitted work |
 | `release`, `unblock`, `cancel`, `reopen` | Take control |
+| `work <id>` | Create a worktree and branch, claim the task, print the next step |
+| `export [id]`, `import <file>` | Move a plan in and out as markdown (import creates drafts unless `--approve`) |
 | `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
 | `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 
-Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
+Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `handoff`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
 
-MCP: `opentask mcp` starts a stdio server that exposes the same nine agent commands, with identity taken from `OPENTASK_AGENT` (see `docs/MCP-SPEC.md`).
+MCP: `opentask mcp` starts a stdio server that exposes the same ten agent commands, with identity taken from `OPENTASK_AGENT` (see `docs/MCP-SPEC.md`).
 
 Environment: `OPENTASK_AGENT` (agent name, set when launching the agent), `OPENTASK_DB` (database path), `NO_COLOR`, `OPENTASK_ASCII`.
 
@@ -142,7 +153,7 @@ Design documents are in Indonesian, with English technical terms.
 | `docs/COORDINATION.md` | Identity, claims, leases, scopes, handoff, failure scenarios |
 | `docs/PERMISSIONS.md` | Who may do what, and the limits of the guard |
 | `docs/DESIGN-TUI.md` | Theme and TUI design (preview: `docs/preview/opentask-tui.html`) |
-| `docs/MCP-SPEC.md` | MCP server (nine agent tools over stdio) |
+| `docs/MCP-SPEC.md` | MCP server (ten agent tools over stdio) |
 | `docs/AGENT-SETUP.md` | Setting up each agent |
 | `docs/DEV-WORKFLOW.md` | Instructions for agents developing OpenTask with OpenTask, and the human setup |
 | `docs/ROADMAP.md`, `docs/adr/` | Plan and decisions |

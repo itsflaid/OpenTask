@@ -93,5 +93,5 @@ Runtime: `commander`, `zod`, `chalk`. Dev: `typescript`, `vitest`, `tsx`, `@type
 
 ## 10. Rencana antarmuka berikutnya
 
-- **MCP (V0.2):** adapter tipis; sembilan tool yang mencerminkan `opentask agent` satu-satu. Lihat `docs/MCP-SPEC.md`.
+- **MCP (V0.2):** adapter tipis; sepuluh tool yang mencerminkan `opentask agent` satu-satu. Lihat `docs/MCP-SPEC.md`.
 - **TUI (V0.5):** Ink, membaca lewat engine, refresh saat `engine.dataVersion()` berubah. Lihat `docs/DESIGN-TUI.md`.

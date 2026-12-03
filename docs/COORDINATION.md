@@ -62,20 +62,28 @@ Mengubah `scope.files` pada task yang sedang di-claim tidak mengubah scope claim
 
 ## 5. Handoff
 
-**Sekarang (dasar):**
+Handoff adalah satu-satunya hal yang dibaca agent berikutnya selain repository. Karena itu ia disimpan sebagai bidang, bukan teks bebas yang harus diurai ulang.
 
-- `agent release <id> -m "<keadaan pekerjaan>"` menulis catatan `handoff: ...` lalu melepas claim; task kembali ke antrean.
+- `agent handoff <id>` menulis handoff untuk claim yang sedang dipegang: `--done`, `--remaining`, `--decision` (berulang), `--watch-out`, `--files` (berulang), `--verify`, `--branch`. Menulis ulang hanya mengganti bidang yang diberikan; bidang lain dipertahankan.
+- Tool MCP `handoff` melakukan hal yang sama.
+- `agent show <id>` menampilkan handoff terakhir; claim berikutnya menampilkannya lebih dulu, sebelum contract.
+- `agent release <id> -m "<keadaan pekerjaan>"` tetap melepas claim dan mencatat alasan; handoff terstruktur tidak hilang saat release.
 - Claim berikutnya menampilkan `previous` (agent, epoch, alasan rilis) dan peringatan `taken over from ...`.
-- `agent show <id>` menampilkan contract dan delapan event terakhir, termasuk catatan handoff.
 - `agent block` untuk berhenti karena sesuatu di luar repo: task keluar dari antrean sampai human `unblock`.
 
-Format isi pesan handoff yang dianjurkan ada di `skills/opentask-handoff/SKILL.md` (Done / Remaining / Decisions / Watch out / Files / Verify / Branch).
+Format yang dianjurkan tetap di `skills/opentask-handoff/SKILL.md` (Done / Remaining / Decisions / Watch out / Files / Verify / Branch), tetapi sekarang tiap bidang punya tempatnya sendiri.
 
-**V0.3:** handoff terstruktur (bidang tersendiri, bukan teks bebas), snapshot contract saat rilis, dan export markdown.
+Handoff juga ikut pada export markdown (`opentask export`) sebagai bagian `### Handoff`, sehingga rencana dan keadaan pekerjaan bisa dipindahkan bersama.
+
+### 5a. Export/import markdown
+
+`opentask export [id] [-o plan.md]` menulis seluruh board (atau satu task beserta turunannya) sebagai markdown datar. `opentask import <file> [--approve]` membuat task baru dari berkas itu: default draft, `--approve` langsung `todo`. Referensi `OT-<n>` di dalam berkas dipetakan ke id baru; referensi yang tidak ada di berkas dilaporkan sebagai `unresolved` dan tidak menggagalkan import. Status asal tidak dipaksakan; database tetap sumber kebenaran.
 
 ## 6. Contract berubah saat dikerjakan
 
 Mengubah contract atau `verify_cmd` menaikkan `contract_version`. Pemegang claim yang berikutnya memanggil `note`/`touch` menerima `contractChanged: true` sekali, lalu diminta membaca ulang dengan `agent show`.
+
+Saat claim dirilis, engine menyimpan snapshot contract ke baris claim. Claim berikutnya membandingkan snapshot itu dengan contract sekarang dan menampilkan `contractDiff` (bidang dan baris `+`/`-`/`~`), jadi perubahan yang dibuat setelah rilis tidak hilang begitu saja. Diff kosong pada claim pertama atau bila contract tidak berubah.
 
 ## 7. Kode error
 
