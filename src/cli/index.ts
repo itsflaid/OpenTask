@@ -344,7 +344,7 @@ program
 
 program
   .command('reap')
-  .description('Return tasks with an expired lease to the queue (also happens on every claim)')
+  .description('Return expired leases and claims from deleted worktrees to the queue (expired leases also happen on every claim)')
   .action(
     act('human', (ctx) => {
       const r = ctx.engine.reapExpired();

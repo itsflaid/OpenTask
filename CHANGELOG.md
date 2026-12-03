@@ -20,6 +20,8 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - Tests, including a multi-process claim race.
 - Windows support for the test suite: `node:fs` temp directories, closed SQLite handles, and LF enforced with `.gitattributes`.
 - `opentask mcp`: a stdio MCP server exposing the nine agent tools over the same engine, with Zod-validated inputs, `E_*` errors and identity only from `OPENTASK_AGENT`. Backed by `@modelcontextprotocol/sdk` (ADR 0011).
+- `opentask doctor`: a read-only diagnosis of the database location and mode, schema version, installed skills, effective identity and active claims, with `--json` and a non-zero exit when something fails.
+- Orphan-claim cleanup: `opentask reap` now also releases active claims whose worktree no longer exists, returning the task to the queue with a `claim.released` event (`reason: worktree_missing`). Agents cannot trigger it.
 
 ### Not yet implemented
 

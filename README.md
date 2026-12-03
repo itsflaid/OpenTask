@@ -28,6 +28,7 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Human and agent permissions, draft proposals, review gate | working |
 | `opentask init` (AGENTS.md block, agent skills) | working |
 | MCP server (`opentask mcp`, nine agent tools) | working |
+| `opentask doctor`, orphan-claim cleanup via `reap` | working |
 | Structured handoff, markdown export | planned, V0.3 |
 | Running the verify command and keeping evidence | planned, V0.4 |
 | Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
@@ -103,7 +104,8 @@ Human (run these in your own terminal):
 | `approve [-r]` | Approve agent drafts |
 | `review <id> approve\|reject` | Decide on submitted work |
 | `release`, `unblock`, `cancel`, `reopen` | Take control |
-| `reap` | Return tasks with an expired lease to the queue |
+| `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
+| `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 
 Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
 

@@ -10,15 +10,18 @@ Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena clai
 - CLI human + `opentask agent`, `--json`, `--as`, tema Mocha, `NO_COLOR`/ASCII
 - `init`: blok AGENTS.md idempoten + skills ke `.claude/skills` dan `.agents/skills`
 - Skills agent (worker, planner, handoff, review, recovery) dan skills dev
-- Tes: 100+, termasuk balapan claim lintas proses
+- `opentask mcp`: sembilan tool agent di atas engine yang sama (V0.2)
+- `opentask doctor`: diagnosis read-only database, schema, skills, identitas, dan claim aktif
+- `reap` melepas claim yang worktree-nya sudah dihapus (`reason: worktree_missing`)
+- Tes: 118, termasuk balapan claim lintas proses
 - `examples/auth-demo.sh`
 
 ## V0.2 — MCP dan alur worktree
 
-- MCP server: sembilan tool, hanya permukaan agent (`docs/MCP-SPEC.md`)
+- ~~MCP server: sembilan tool, hanya permukaan agent (`docs/MCP-SPEC.md`)~~ (selesai, lihat ADR 0011)
 - `opentask work <id>`: buat worktree + branch, claim, jalankan di sana
-- `opentask doctor`: periksa lokasi database, skills terpasang, versi Node, identitas
-- Pembersihan claim milik worktree yang sudah dihapus
+- ~~`opentask doctor`: periksa lokasi database, skills terpasang, versi Node, identitas~~ (selesai)
+- ~~Pembersihan claim milik worktree yang sudah dihapus~~ (selesai; `opentask reap`)
 - **Selesai bila:** agent MCP dan agent CLI mengerjakan task berbeda di worktree berbeda tanpa konflik.
 
 ## V0.3 — Handoff terstruktur
