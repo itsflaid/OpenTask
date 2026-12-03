@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { Db, Param } from '../db/sqlite.js';
 import { inTransaction } from '../db/tx.js';
 import { systemClock, type Clock } from '../shared/clock.js';
@@ -879,17 +880,60 @@ export class Engine {
     return reaped;
   }
 
+  /** Active claims whose holder worktree is not on disk (claims without a worktree are ignored). */
+  private orphanClaims(): Array<ClaimRow & { worktree: string }> {
+    return this.all<ClaimRow>('SELECT * FROM claim WHERE released_at IS NULL AND worktree IS NOT NULL').filter(
+      (c): c is ClaimRow & { worktree: string } => c.worktree !== null && !existsSync(c.worktree),
+    );
+  }
+
   /**
-   * Return tasks whose lease ran out to the queue. There is no background process:
-   * this runs at the start of every claim and every read of the ready queue.
+   * Release claims whose worktree disappeared, before the lease runs out. The claim
+   * column accepts only the released reasons the schema knows; the event records why.
+   */
+  private releaseOrphanClaims(actor: Actor): ReapedClaim[] {
+    const reaped: ReapedClaim[] = [];
+    for (const c of this.orphanClaims()) {
+      const task = this.row(c.task_id);
+      this.endClaim(c, 'reassigned');
+      if (task.status === 'in_progress') this.setStatus(task, 'todo');
+      this.event(actor, 'claim.released', c.task_id, {
+        reason: 'worktree_missing',
+        agent: c.agent_id,
+        epoch: c.epoch,
+        worktree: c.worktree,
+        forced: true,
+      });
+      reaped.push({ taskId: c.task_id, agentId: c.agent_id, epoch: c.epoch });
+    }
+    return reaped;
+  }
+
+  /**
+   * Release active claims whose recorded worktree no longer exists. A human triggers it
+   * (the lazy reaper also does it as SYSTEM); an agent is refused, like any forced release.
+   */
+  reapOrphans(actor: Actor): ReapedClaim[] {
+    assertCan(actor, actor.kind === 'system' ? 'claim.reap' : 'claim.force_release');
+    return this.tx(() => this.releaseOrphanClaims(actor));
+  }
+
+  /**
+   * Return tasks whose lease ran out to the queue, and release claims left behind by a
+   * deleted worktree. There is no background process: this runs at the start of every
+   * claim and every read of the ready queue, and through `opentask reap`.
    * A slow agent is only displaced when somebody else actually wants its task.
    */
   reapExpired(): ReapedClaim[] {
+    const now = this.clock.now();
     const due = this.one<{ x: number }>(
       'SELECT 1 AS x FROM claim WHERE released_at IS NULL AND lease_expires_at <= ? LIMIT 1',
-      this.clock.now(),
+      now,
     );
-    if (!due) return [];
-    return this.tx(() => this.reapInTx());
+    // Cheap pre-check, like the lease probe above: only take the write lock when there
+    // is something to do. The authoritative read happens again inside the transaction.
+    const orphanDue = this.orphanClaims().length > 0;
+    if (!due && !orphanDue) return [];
+    return this.tx(() => [...this.reapInTx(), ...this.releaseOrphanClaims(SYSTEM)]);
   }
 }
