@@ -1,6 +1,6 @@
 # OpenTask
 
-**A local-first coordination and verification layer for humans and AI coding agents.**
+**A local-first coordination board for multiple AI coding agents working in one repository.**
 
 Run OpenCode, Claude Code, Codex, Gemini CLI or Antigravity side by side on one repository, and keep them from taking the same task, editing the same files, losing context when a session dies, or declaring their own work done.
 
@@ -16,6 +16,19 @@ $ opentask list
 ```
 
 One CLI, one SQLite file per repository. No server, no account, no daemon.
+
+## Without and with OpenTask
+
+| Step | Without OpenTask | With OpenTask |
+|---|---|---|
+| Split the work | Every agent keeps its own todo; you reconcile them by hand | One task tree in one file, shared by every agent and by you |
+| Start agents | You brief each agent and hope the briefs agree | `opentask work` gives each agent a worktree, branch and claim in one step |
+| Pick a task | Two agents can pick the same task | `ready` hides blocked tasks; `claim` is atomic, exactly one wins |
+| Edit files | Nobody knows which files another agent is touching | Each claim declares a file scope; overlapping claims are refused |
+| Session dies | Half-done work and context are lost | The lease expires, the task returns to the queue; notes and handoff remain |
+| Finish | The agent says "done"; you find out during review | `submit` runs the verify command and stores evidence; only you approve |
+
+Start with one agent and the board is still useful. Add a second and the difference is not speed, it is not stepping on each other.
 
 ## Status
 
