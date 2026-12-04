@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { agentActor, Engine, HUMAN } from '../src/core/index.js';
 import { openDb } from '../src/db/open.js';
 import { makePalette } from '../src/tui/palette.js';
 import { mountBoard, type MountedBoard } from './helpers/board.js';
+import { removeDir } from './helpers/fs.js';
 import { FakeClock, makeEngine } from './helpers/make.js';
 
 const ai = agentActor('opencode#1', 'opencode');
@@ -408,13 +409,16 @@ describe('human actions on the board', () => {
 describe('live updates', () => {
   it('picks up changes another process makes to the same database', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ot-board-'));
+    const file = path.join(dir, 'opentask.db');
+    const clock = new FakeClock();
+    const mineDb = openDb(file);
+    const theirsDb = openDb(file);
+    const mine = new Engine(mineDb, { clock });
+    const theirs = new Engine(theirsDb, { clock });
+    let b: MountedBoard | undefined;
     try {
-      const file = path.join(dir, 'opentask.db');
-      const clock = new FakeClock();
-      const mine = new Engine(openDb(file), { clock });
-      const theirs = new Engine(openDb(file), { clock });
       mine.createTask(HUMAN, { title: 'Shared task' });
-      const b = await open(mine, { live: true });
+      b = await open(mine, { live: true });
       expect(b.frame()).toContain('0 agents');
       const t = mine.listTasks()[0];
       theirs.claimTask(ai, t?.id ?? 0);
@@ -423,7 +427,12 @@ describe('live updates', () => {
       expect(b.frame()).toContain('1 agent');
       expect(b.frame()).toContain('halfway there');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      // Windows keeps a lock on an open SQLite file, so stop the board and
+      // close both connections before removing the directory.
+      b?.unmount();
+      mineDb.close();
+      theirsDb.close();
+      removeDir(dir);
     }
   });
 });

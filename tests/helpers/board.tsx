@@ -72,7 +72,9 @@ export async function mountBoard(
   const press = async (...keys: string[]): Promise<void> => {
     for (const k of keys) {
       stdin.write(KEYS[k] ?? k);
-      await wait(25);
+      // Ink waits 20 ms before it treats a lone ESC as an escape key. Give it
+      // enough room to flush, or the next key is handled first on a slow host.
+      await wait(KEYS[k] === '\u001b' ? 80 : 25);
     }
   };
   return {
