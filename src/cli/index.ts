@@ -10,6 +10,7 @@ import { installSkills, upsertAgentsBlock, type SkillsTarget } from './init.js';
 import { startMcpServer } from '../mcp/index.js';
 import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
+import { VERSION } from '../version.js';
 import { renderDoctor, runDoctor } from './doctor.js';
 import { startWork } from './work.js';
 import { checkHook, installHook } from './hook.js';
@@ -119,8 +120,8 @@ function readyText(ctx: Ctx, ready: TaskView[]): string {
 const program = new Command();
 program
   .name('opentask')
-  .description('Coordination and verification layer for humans and AI coding agents.')
-  .version('0.0.1')
+  .description('A local-first coordination board for multiple AI coding agents.')
+  .version(VERSION)
   .option('--json', 'machine-readable output')
   .showHelpAfterError();
 

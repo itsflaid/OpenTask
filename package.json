@@ -1,9 +1,30 @@
 {
   "name": "opentask",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Local-first coordination board for multiple AI coding agents working in one repository.",
   "type": "module",
   "license": "MIT",
+  "author": "itsflaid",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itsflaid/OpenTask.git"
+  },
+  "homepage": "https://github.com/itsflaid/OpenTask#readme",
+  "bugs": {
+    "url": "https://github.com/itsflaid/OpenTask/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "coordination",
+    "cli",
+    "sqlite",
+    "local-first",
+    "task-management",
+    "mcp",
+    "developer-tools"
+  ],
   "bin": {
     "opentask": "./dist/cli/index.js"
   },

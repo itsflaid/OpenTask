@@ -7,9 +7,8 @@ import { getSymbols, type Display } from '../theme/symbols.js';
 import { fmtDuration, makeStyle, ref, type Style } from './format.js';
 import { resolveAgentActor } from './identity.js';
 import { SKILL_DIRS } from './init.js';
+import { VERSION } from '../version.js';
 
-/** Shown next to the report title. Keep in step with the CLI version in index.ts. */
-const VERSION = '0.0.1';
 const MIN_NODE = { major: 22, minor: 13 };
 
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'skip';

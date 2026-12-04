@@ -11,6 +11,7 @@ import { Engine, agentActor, type Actor } from '../core/index.js';
 import { openDb } from '../db/open.js';
 import { OpenTaskError } from '../shared/errors.js';
 import { locate } from '../shared/paths.js';
+import { VERSION } from '../version.js';
 
 export const MCP_TOOLS = [
   'ready',
@@ -26,7 +27,7 @@ export const MCP_TOOLS = [
 ] as const;
 
 const SERVER_NAME = 'opentask';
-const SERVER_VERSION = '0.0.1';
+const SERVER_VERSION = VERSION;
 
 export interface McpContext {
   engine: Engine;
