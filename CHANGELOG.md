@@ -4,6 +4,8 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-04
+
 ### Added
 
 - Core engine: tasks with parent/child hierarchy, dependencies with cycle detection, computed readiness, `draft`/`todo`/`in_progress`/`blocked`/`review`/`done`/`cancelled` lifecycle with an explicit transition table.

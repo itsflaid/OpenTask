@@ -1,5 +1,7 @@
 # OpenTask
 
+[![npm version](https://img.shields.io/npm/v/opentask.svg)](https://www.npmjs.com/package/opentask)
+
 **A local-first coordination board for multiple AI coding agents working in one repository.**
 
 Run OpenCode, Claude Code, Codex, Gemini CLI or Antigravity side by side on one repository, and keep them from taking the same task, editing the same files, losing context when a session dies, or declaring their own work done.
@@ -48,13 +50,19 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Running the verify command and keeping evidence | working (V0.4, ADR 0012) |
 | Interactive TUI board (`opentask board`): every human action, live refresh | working (V0.5, ADR 0013, design in `docs/DESIGN-TUI.md`) |
 
-Not yet published to npm. The full test suite passes on Windows (Node 26.13, git 2.47); macOS is untested and there is no CI yet.
+Published on npm as `opentask`. The full test suite passes on Windows (Node 26.13, git 2.47); macOS is untested and there is no CI yet.
 
 ## Requirements
 
 Node.js 22.13 or newer. SQLite comes from Node itself (`node:sqlite`), so there is no native build step. Git is recommended: inside a repository, every worktree shares one database.
 
-## Install from source
+## Install
+
+```bash
+npm install -g opentask
+```
+
+From source:
 
 ```bash
 pnpm install
