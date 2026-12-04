@@ -4,7 +4,7 @@ Guidance for AI agents and humans working **on OpenTask itself**. (How agents *u
 
 ## Working in parallel with other agents
 
-If you were started with `OPENTASK_AGENT` set, **other agents are editing this repository at the same time.** Before anything else, read `docs/DEV-WORKFLOW.md` and run `opentask agent mine` and `opentask agents`. Hold a task before you edit, work only in your own worktree, and never merge or push.
+If you were started with `OPENTASK_AGENT` set, **other agents are editing this repository at the same time.** Before anything else, run `opentask agent mine` and `opentask agents`. Hold a task before you edit, work only in your own worktree, and never merge or push.
 
 ## What this is
 

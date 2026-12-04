@@ -154,10 +154,9 @@ Design documents are in Indonesian, with English technical terms.
 | `docs/DOMAIN-MODEL.md` | Entities, states, readiness, contracts |
 | `docs/COORDINATION.md` | Identity, claims, leases, scopes, handoff, failure scenarios |
 | `docs/PERMISSIONS.md` | Who may do what, and the limits of the guard |
-| `docs/DESIGN-TUI.md` | Theme and TUI design (preview: `docs/preview/opentask-tui.html`) |
+| `docs/DESIGN-TUI.md` | Theme and TUI design |
 | `docs/MCP-SPEC.md` | MCP server (ten agent tools over stdio) |
 | `docs/AGENT-SETUP.md` | Setting up each agent |
-| `docs/DEV-WORKFLOW.md` | Instructions for agents developing OpenTask with OpenTask, and the human setup |
 | `docs/ROADMAP.md`, `docs/adr/` | Plan and decisions |
 
 ## Development

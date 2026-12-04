@@ -1,7 +1,5 @@
 # Desain tampilan: CLI dan TUI
 
-Pratinjau interaktif (tiga palette, task dapat diklik): buka `docs/preview/opentask-tui.html` di browser.
-
 Keputusan: **Catppuccin Mocha**, satu warna aksen. Hangat dan pastel, bukan "hijau di atas hitam".
 
 ## 1. Yang membuatnya tidak polos
