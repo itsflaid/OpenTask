@@ -28,8 +28,9 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - Structured handoff: `opentask agent handoff <id>` (and the MCP `handoff` tool) stores done, remaining, decisions, watch-out, files, verify and branch per claim. It is shown on `agent show` and on the next claim, so a second agent can continue from it alone.
 - Contract snapshot and diff: releasing a claim stores its contract; the next claim reports `contractDiff`, the fields that changed since.
 - Markdown plans: `opentask export [id]` writes the board (or one subtree) as readable markdown, and `opentask import <file> [--approve]` creates drafts from it, mapping `OT-<n>` refs inside the file.
+- `opentask board` (V0.5, ADR 0013): an interactive terminal board built with Ink. Task tree with folding, search and filters; Detail, Agents and Activity panels; two columns on wide terminals and tabs on narrow ones. A person can create and edit tasks, approve proposals, review submitted work (approve, or send back with a comment), pause and unblock, cancel, reopen, take a task back from an agent, set dependencies, reserve a task for an agent and reap expired leases, all with the same engine and permissions as the CLI. It refreshes itself when another process writes to the database, honors `NO_COLOR` and `OPENTASK_ASCII`, and refuses to run inside an agent session. `opentask board --once [--width n --height n]` prints a single plain frame.
 - `opentask edit --parent <id|none>` re-parents a task, refusing cycles and self-parenting.
 
 ### Not yet implemented
 
-TUI board (V0.5). See `docs/ROADMAP.md`.
+Task history views, review policies beyond "a human decides", and agent git conventions. See `docs/ROADMAP.md`.

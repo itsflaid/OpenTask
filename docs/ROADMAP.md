@@ -47,11 +47,12 @@ Status per 2026-12-03. Scaffold saat ini sudah melewati rencana V0.1 karena clai
 - ~~Hook git opsional: tolak commit yang menyentuh file di luar scope claim~~ (selesai; `opentask hook install`)
 - **Selesai bila:** agent tidak dapat membawa task ke `review` dengan tes yang gagal.
 
-## V0.5 — TUI
+## V0.5 — TUI (selesai)
 
-- `opentask board` (Ink), tema Mocha, panel dan keybinding di `docs/DESIGN-TUI.md`
-- Aksi human: buat, edit, assign, pause, cancel, review
-- Refresh via `dataVersion`
+- ~~`opentask board` (Ink), tema Mocha, panel dan keybinding di `docs/DESIGN-TUI.md`~~ (selesai, lihat ADR 0013)
+- ~~Aksi human: buat, edit, assign, pause, cancel, review~~ (selesai; juga unblock, release, reopen, dependency, reap)
+- ~~Refresh via `dataVersion`~~ (selesai; polling 500 ms)
+- ~~`board --once` untuk satu frame teks polos~~ (selesai)
 - **Selesai bila:** semua aksi human di CLI dapat dilakukan dari TUI.
 
 ## V1.0 — Stabilisasi

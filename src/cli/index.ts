@@ -565,10 +565,34 @@ program
 
 program
   .command('board')
-  .description('Interactive terminal board (milestone V0.5)')
-  .action(() => {
-    console.error('The interactive board arrives in V0.5. For now: "opentask list", "opentask log".');
-    process.exit(1);
+  .description('Interactive terminal board: tasks, agents and activity, with the human actions')
+  .option('--once', 'print one frame as plain text and exit (for screenshots, scripts and bug reports)')
+  .option('--width <n>', 'columns for --once (default: this terminal, or 100)')
+  .option('--height <n>', 'rows for --once (default: this terminal, or 32)')
+  .action(async (o: { once?: boolean; width?: string; height?: string }, cmd: Command) => {
+    const json = Boolean(cmd.optsWithGlobals<Global>().json);
+    try {
+      if (o.once) gateHuman(process.env, true);
+      else {
+        gateHuman();
+        if (!process.stdout.isTTY) throw new OpenTaskError('E_FORBIDDEN', 'the board draws on a terminal; use "opentask board --once" to print one frame');
+      }
+      const ctx = context(cmd, 'human');
+      const repo = path.basename(ctx.worktreeRoot);
+      const tui = await import('../tui/index.js');
+      if (o.once) {
+        const size = (raw: string | undefined, fallback: number): number => {
+          const n = raw === undefined ? fallback : Number(raw);
+          if (!Number.isInteger(n) || n < 20 || n > 500) throw new OpenTaskError('E_INVALID_INPUT', `"${raw}" is not a usable size (20 to 500)`);
+          return n;
+        };
+        console.log(await tui.renderBoardOnce({ engine: ctx.engine, repo, columns: size(o.width, process.stdout.columns || 100), rows: size(o.height, process.stdout.rows || 32) }));
+      } else {
+        await tui.startBoard({ engine: ctx.engine, repo });
+      }
+    } catch (e) {
+      fail(e, json);
+    }
   });
 
 program
