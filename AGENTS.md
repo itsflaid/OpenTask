@@ -33,7 +33,7 @@ src/db/      sqlite driver wrapper, transactions, migrations
 src/shared/  errors, clock, glob overlap, repo/db location
 src/cli/     commander commands, output formatting, AGENTS.md block, init
 src/theme/   Catppuccin Mocha colors, status symbols
-src/mcp/     placeholder (V0.2)      src/tui/   placeholder (V0.5)
+src/mcp/     MCP server (stdio)      src/tui/   interactive board (Ink + React); model/views/forms are pure, App.tsx is the only stateful part
 skills/      skills shipped to users' agents (`opentask init` installs them into .claude/skills and .agents/skills)
 .claude/skills/   skills for developing this repo (dev-*); mirrored to .agents/skills/ by `pnpm sync-skills`
 docs/        PRD, architecture, domain model, coordination, permissions, ADRs
@@ -45,7 +45,7 @@ tests/       vitest; tests/helpers has FakeClock and the tsx loader
 - **Read `.claude/skills/dev-engine-invariants/SKILL.md` before touching `src/core` or `src/db`.** The invariants there are what keeps two agents from taking the same task.
 - Adding a capability: follow `dev-add-command`. Changing the schema: follow `dev-add-migration`.
 - TypeScript strict, ESM. Relative imports end in `.js`.
-- No new runtime dependency without an ADR in `docs/adr/`. The dependency list is short on purpose (`commander`, `zod`, `chalk`).
+- No new runtime dependency without an ADR in `docs/adr/`. The dependency list is short on purpose (`commander`, `zod`, `chalk`, the MCP SDK, and `ink` + `react` for the board, which load only inside `opentask board`).
 - The engine has no background process, timer or heartbeat. Do not add one.
 - Code, comments, skills, README: English. Design documents under `docs/`: Indonesian with English technical terms.
 - Keep the agent surface small. Every `opentask agent` command costs tokens in every agent's context.

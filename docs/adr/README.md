@@ -15,3 +15,5 @@ Satu berkas per keputusan yang sulit dibalik atau yang akan ditanyakan orang nan
 | [0009](0009-declared-identity.md) | Identitas dideklarasikan; guard bukan keamanan | Diterima |
 | [0010](0010-skills-two-folders.md) | Skills dipasang ke dua folder | Diterima |
 | [0011](0011-mcp-sdk.md) | MCP server memakai SDK resmi `@modelcontextprotocol/sdk` | Diterima |
+| [0012](0012-verify-at-submit.md) | Verifikasi dijalankan saat `submit`; evidence disimpan | Diterima |
+| [0013](0013-tui-ink-react.md) | TUI memakai Ink dan React, dimuat dinamis | Diterima |

@@ -33,7 +33,7 @@ Early. The engine and CLI work and are tested. Several planned interfaces are no
 | Structured handoff, contract snapshot and diff | working |
 | Markdown export and import of plans | working |
 | Running the verify command and keeping evidence | working (V0.4, ADR 0012) |
-| Interactive TUI board | planned, V0.5 (design in `docs/DESIGN-TUI.md`) |
+| Interactive TUI board (`opentask board`): every human action, live refresh | working (V0.5, ADR 0013, design in `docs/DESIGN-TUI.md`) |
 
 Not yet published to npm. The full test suite passes on Windows (Node 26.13, git 2.47); macOS is untested and there is no CI yet.
 
@@ -117,6 +117,7 @@ Human (run these in your own terminal):
 | `export [id]`, `import <file>` | Move a plan in and out as markdown (import creates drafts unless `--approve`) |
 | `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
 | `hook install`, `hook check` | Optional pre-commit hook rejecting commits outside your claim scope |
+| `board` | Interactive terminal board with every human action (`board --once` prints one frame) |
 | `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 
 Agent (`opentask agent ...`): `whoami`, `ready`, `mine`, `show`, `claim`, `note`, `handoff`, `release`, `block`, `submit`, `add`. Every command accepts `--json`.
