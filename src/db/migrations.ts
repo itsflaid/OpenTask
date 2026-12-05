@@ -121,4 +121,31 @@ CREATE INDEX handoff_task ON handoff(task_id);
 ALTER TABLE task ADD COLUMN evidence TEXT;
 `,
   },
+  {
+    version: 4,
+    name: 'review_policy',
+    sql: `
+-- Who decides a task in review: a human (default, what 0.1.0 did), a peer agent, or
+-- a human after the agent wrote a self-review. Existing rows keep today's behavior.
+ALTER TABLE task ADD COLUMN review_policy TEXT NOT NULL DEFAULT 'human'
+  CHECK (review_policy IN ('human','peer','self'));
+-- Peer rejections so far, and whether the task was handed to a human because they did not converge.
+ALTER TABLE task ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task ADD COLUMN review_escalated INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE review (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id    INTEGER NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  epoch      INTEGER NOT NULL,
+  round      INTEGER NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('self','peer','human')),
+  reviewer   TEXT NOT NULL,
+  verdict    TEXT NOT NULL CHECK (verdict IN ('pass','approve','reject')),
+  comment    TEXT NOT NULL DEFAULT '',
+  evidence   TEXT NOT NULL DEFAULT 'none',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX review_task ON review(task_id, id);
+`,
+  },
 ];

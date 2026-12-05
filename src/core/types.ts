@@ -11,6 +11,44 @@ export const TASK_STATUSES = [
 ] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/**
+ * Who decides a task in review.
+ * - human: a person approves or sends back (the default).
+ * - peer: another agent decides; a person may always step in.
+ * - self: the agent writes a self-review before submitting, then a person decides.
+ */
+export const REVIEW_POLICIES = ['human', 'peer', 'self'] as const;
+export type ReviewPolicy = (typeof REVIEW_POLICIES)[number];
+
+export interface ReviewState {
+  policy: ReviewPolicy;
+  /** Peer rejections so far. */
+  rounds: number;
+  maxRounds: number;
+  /** Peer review did not converge, so only a human may decide now. */
+  escalated: boolean;
+  /** Who may decide right now; null unless the task is in review. */
+  awaiting: 'human' | 'peer' | null;
+  /** The agent whose work is in review; null unless the task is in review. */
+  author: string | null;
+}
+
+export interface ReviewView {
+  id: number;
+  taskId: number;
+  /** Claim epoch of the work being reviewed. */
+  epoch: number;
+  /** Attempt number: 1 for the first submit. */
+  round: number;
+  kind: 'self' | 'peer' | 'human';
+  /** "human" or "agent:<id>". */
+  reviewer: string;
+  verdict: 'pass' | 'approve' | 'reject';
+  comment: string;
+  evidence: Evidence['status'];
+  createdAt: number;
+}
+
 export type ReleaseReason =
   | 'released'
   | 'handoff'
@@ -75,6 +113,7 @@ export interface TaskView {
   effectiveStatus: TaskStatus;
   priority: number;
   assigneeHint: string | null;
+  review: ReviewState;
   contract: Contract;
   contractVersion: number;
   verifyCmd: string | null;
@@ -184,6 +223,7 @@ export interface TaskHistory {
   /** Task ids the history covers: the task, plus its descendants with `tree`. */
   covers: number[];
   claims: ClaimHistory[];
+  reviews: ReviewView[];
   events: EventView[];
 }
 
