@@ -18,13 +18,16 @@ Sumber kebenaran adalah fungsi `can()` di `src/core/permissions.ts`; tabel ini a
 | `task.block` | ✓ | hanya pemegang claim | |
 | `task.unblock` | ✓ | | |
 | `task.submit` | ✓ | hanya pemegang claim; menjalankan `verify_cmd`, gagal → `E_VERIFY_FAILED` | |
-| `task.review` (approve/reject) | ✓ | | |
+| `task.review` (approve/reject) | ✓ | hanya bila policy task `peer`, bukan eskalasi, bukan pelaku atau pemegang task, dengan komentar (lihat ADR 0014) | |
+| `task.policy` (menetapkan review policy) | ✓ | | |
 | `claim.force_release` | ✓ | | |
 | `claim.reap` | | | ✓ |
 
 Catatan:
 
-- Agent **tidak pernah** dapat membuat task berstatus selain `draft`, menyetujui, menolak, membatalkan, membuka kembali, atau mengambil task dari agent lain.
+- Agent **tidak pernah** dapat membuat task berstatus selain `draft`, menyetujui draft, membatalkan, membuka kembali, mengambil task dari agent lain, atau menetapkan review policy.
+- Agent dapat approve atau reject task di `review` **hanya** bila manusia memilih policy `peer` untuk task itu, dan hanya bila ia bukan pelaku. Aturan lengkapnya ada di bagian *Review* di `docs/COORDINATION.md` dan ADR 0014. `self` tidak pernah memberi agent hak memutuskan.
+- Identitas agent tidak diautentikasi, jadi `peer` bukan pertahanan terhadap agent yang sengaja berpura-pura menjadi agent lain.
 - Agent yang menambah anak di bawah task milik human tidak mengubah task itu sampai human menyetujui anak tersebut (anak `draft` tidak dihitung terhadap induk yang bukan draft).
 - Pemulihan lease (`reap`) dipicu implisit oleh `claim` dan pembacaan antrean; `opentask reap` adalah pemicu manual untuk human.
 

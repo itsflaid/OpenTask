@@ -29,6 +29,9 @@ Tidak ada entitas Project: satu database per repository adalah satu project (ADR
 | `contract` | JSON, lihat bagian 4 |
 | `verify_cmd` | Command yang membuktikan task selesai; dijalankan di worktree pemegang saat `submit` (V0.4) |
 | `evidence` | JSON evidence submit terakhir; `status`, `ranAt`, `runs[]` (`cmd`, `cwd`, `exitCode`, `timedOut`, `durationMs`, `sha`, `tail`); lihat `docs/COORDINATION.md` 6a |
+| `review_policy` | `human` (default), `peer` atau `self`; hanya human yang menetapkan; diwarisi dari induk saat dibuat (ADR 0014) |
+| `review_rounds` | Jumlah reject peer sejak policy ditetapkan atau task dibuka kembali |
+| `review_escalated` | 1 bila peer tidak konvergen dan hanya human yang boleh memutuskan |
 | `blocked_reason` | Alasan saat `blocked` |
 | `contract_version` | Naik tiap contract atau `verify_cmd` diubah |
 | `created_by` | `human` atau `agent:<nama>` |
@@ -72,7 +75,7 @@ Satu baris per claim (`claim_id` unik), ditulis pemegang claim lewat `agent hand
 
 Log append-only: `ts`, `task_id`, `actor`, `type`, `payload` (JSON). Tipe yang dicatat:
 
-`task.created`, `task.updated`, `task.approved`, `task.cancelled`, `task.reopened`, `task.note`, `task.handoff`, `task.blocked`, `task.unblocked`, `task.submitted`, `task.reviewed`, `claim.acquired`, `claim.released`, `claim.expired`, `dependency.added`, `dependency.removed`.
+`task.created`, `task.updated`, `task.approved`, `task.cancelled`, `task.reopened`, `task.note`, `task.handoff`, `task.blocked`, `task.unblocked`, `task.submitted`, `task.reviewed`, `task.escalated`, `claim.acquired`, `claim.released`, `claim.expired`, `dependency.added`, `dependency.removed`.
 
 ## 2. Siklus status
 
@@ -91,8 +94,8 @@ stateDiagram-v2
   in_progress --> cancelled
   blocked --> todo: human unblock
   blocked --> cancelled
-  review --> done: human approve
-  review --> todo: human reject
+  review --> done: human approve (atau agent lain bila policy peer)
+  review --> todo: human reject (atau agent lain bila policy peer)
   review --> cancelled
   done --> todo: human reopen
   cancelled --> todo: human reopen
@@ -147,5 +150,5 @@ Catatan: mengubah `scope.files` pada task yang sedang di-claim **tidak** menguba
 3. Setiap perubahan state menulis event.
 4. Task berstatus `draft` tidak dapat di-claim.
 5. Agent hanya mengubah draft yang ia buat sendiri.
-6. `done` hanya dicapai dari `review` oleh human.
+6. `done` hanya dicapai dari `review`, oleh human atau, bila policy task `peer`, oleh agent yang bukan pelaku (ADR 0014).
 7. Waktu berasal dari `Clock` yang diinjeksi, bukan `Date.now()`.

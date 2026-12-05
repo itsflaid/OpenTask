@@ -1,6 +1,6 @@
 # 0006 — Hanya manusia yang menandai selesai
 
-Status: Diterima
+Status: Diterima. Sebagian direvisi oleh ADR 0014 (manusia dapat mendelegasikan keputusan ke agent lain per task).
 
 ## Konteks
 

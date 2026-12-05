@@ -171,9 +171,11 @@ export function eventSummary(e: EventView): string {
     case 'task.handoff':
       return `handoff recorded${typeof p.epoch === 'number' ? `, epoch ${String(p.epoch)}` : ''}`;
     case 'task.submitted':
-      return `submitted for review${s('summary') ? `: ${s('summary')}` : ''}`;
+      return `submitted for review${s('summary') ? `: ${s('summary')}` : ''}${s('selfReview') ? ` (self-review: ${s('selfReview')})` : ''}`;
     case 'task.reviewed':
-      return `${s('decision') === 'approve' ? 'approved' : 'sent back'}${s('comment') ? `: ${s('comment')}` : ''}`;
+      return `${s('decision') === 'approve' ? 'approved' : 'sent back'}${s('by') === 'peer' ? ' (peer review)' : ''}${s('comment') ? `: ${s('comment')}` : ''}`;
+    case 'task.escalated':
+      return `handed to a human after ${String(p.rounds)} peer review rounds`;
     case 'task.blocked':
       return `blocked: ${s('reason')}`;
     case 'task.unblocked':
@@ -224,6 +226,16 @@ export function renderHistory(h: TaskHistory, now: number, st: Style = makeStyle
     const why = c.releasedAt === null ? st.info('still holding') : st.muted(c.reason ?? 'released');
     const which = tree ? `${st.muted(ref(c.taskId))} ` : '';
     out.push(`  ${which}${st.agent(c.agentId)(c.agentId)}  ${st.muted(`epoch ${c.epoch}`)}  ${when}  ${st.dim(fmtSpan(c.heldSec))}  ${why}`);
+  }
+
+  if (h.reviews.length) {
+    out.push('', st.bold('Reviews'));
+    for (const r of h.reviews) {
+      const who = r.reviewer.startsWith('agent:') ? st.agent(r.reviewer.slice(6))(r.reviewer.slice(6)) : st.dim(r.reviewer);
+      const verdict = r.verdict === 'reject' ? st.warn('sent back') : r.verdict === 'approve' ? st.ok('approved') : st.info('self-review');
+      const which = tree ? `${st.muted(ref(r.taskId))} ` : '';
+      out.push(`  ${which}${st.muted(`round ${r.round}`)}  ${who}  ${verdict}  ${st.muted(`checks ${r.evidence}`)}${r.comment ? `  ${st.dim(r.comment)}` : ''}`);
+    }
   }
 
   out.push('', st.bold('Timeline'));
@@ -279,6 +291,13 @@ export function renderTask(v: TaskView, events: EventView[], now: number, st: St
   if (v.description) kv('about', v.description);
   if (v.contract.objective) kv('objective', v.contract.objective);
   kv('priority', `p${v.priority}`);
+  if (v.review.policy !== 'human') {
+    const r = v.review;
+    const parts = [r.policy === 'peer' ? 'another agent decides' : 'self-review, then a human decides'];
+    if (r.rounds > 0) parts.push(`${r.rounds} sent back`);
+    if (r.escalated) parts.push('escalated to a human');
+    kv('review', `${r.policy}  ${st.muted(parts.join(' · '))}`);
+  }
   if (v.dependsOn.length) kv('needs', v.dependsOn.map((d) => (v.waitingOn.includes(d) ? st.warn(ref(d)) : st.ok(ref(d)))).join(' '));
   if (v.contract.scope.files.length) kv('files', v.contract.scope.files.join(' '));
   if (v.verifyCmd) kv('verify', `$ ${v.verifyCmd}`);

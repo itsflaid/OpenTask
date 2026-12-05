@@ -17,3 +17,4 @@ Satu berkas per keputusan yang sulit dibalik atau yang akan ditanyakan orang nan
 | [0011](0011-mcp-sdk.md) | MCP server memakai SDK resmi `@modelcontextprotocol/sdk` | Diterima |
 | [0012](0012-verify-at-submit.md) | Verifikasi dijalankan saat `submit`; evidence disimpan | Diterima |
 | [0013](0013-tui-ink-react.md) | TUI memakai Ink dan React, dimuat dinamis | Diterima |
+| [0014](0014-review-policy.md) | Review policy: human, peer, atau self (merevisi sebagian 0006) | Diterima |

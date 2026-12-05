@@ -103,7 +103,7 @@ Tombol yang tidak berlaku tidak gagal diam-diam: papan menjelaskan alasannya di 
 
 - **Refresh:** polling `engine.dataVersion()` (`PRAGMA data_version`) setiap 500 ms; render ulang hanya bila nilainya berubah. Tulisan papan sendiri tidak menaikkan nilai itu, jadi papan memuat ulang setelah tiap aksi. Tidak ada daemon.
 - **Next step:** Detail selalu memuat satu kalimat "apa selanjutnya" untuk task terpilih ("Submitted for your review. Press r.").
-- **Form:** Title (wajib), About, Files, Check, Done when, Priority (0-3), Reserved for. `Tab` pindah field, `Ctrl-S` simpan, `Esc` batal. Saat mengedit hanya field yang berubah dikirim.
+- **Form:** Title (wajib), About, Files, Check, Done when, Priority (0-3), Review (human, peer atau self; subtask mewarisi induk), Reserved for. `Tab` pindah field, `Ctrl-S` simpan, `Esc` batal. Saat mengedit hanya field yang berubah dikirim.
 - **Satu frame:** `opentask board --once [--width n --height n]` mencetak satu frame teks polos untuk tes, tangkapan layar dan laporan bug.
 
 ## 6. Aksesibilitas

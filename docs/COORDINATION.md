@@ -97,6 +97,20 @@ Evidence disimpan di `task.evidence` (dan di event `task.submitted`): `status` (
 - **Keputusan akhir tetap human.** Evidence mendukung review; `review approve`/`reject` tidak diblokir evidence. Event `task.reviewed` mencatat `evidence`. Skill `opentask-review` tetap menyuruh memeriksa sendiri.
 - **Tidak ada background process.** Command dijalankan sinkron saat submit; tidak ada timer di engine.
 
+## 6a-2. Review
+
+Siapa yang memutuskan task di `review` ditentukan **review policy** (ADR 0014), yang hanya dapat ditetapkan manusia (`add --review`, `edit --review`, form papan) dan diwarisi sub-task dari induknya.
+
+| Policy | Yang memutuskan | Catatan |
+|---|---|---|
+| `human` (default) | manusia | sama dengan 0.1.0 |
+| `peer` | agent lain, atau manusia | antrean: `opentask agent reviews` |
+| `self` | manusia | `submit` wajib `--self-review`; dicatat, tidak pernah memutuskan |
+
+Untuk `peer`, engine menolak (`E_FORBIDDEN`) bila: task bukan `peer`; sudah eskalasi; pemanggil yang men-submit atau pernah memegang task itu; atau (hanya untuk approve) evidence `failed`/`skipped`. Komentar wajib (`E_INVALID_INPUT`). Reject mengirim task kembali ke `todo` dan menambah `review_rounds`; setelah 3 reject, submit berikutnya menjadi `escalated` (event `task.escalated`) dan hanya manusia yang boleh memutuskan. Dua penilai yang berebut: yang kedua mendapat `E_INVALID_TRANSITION`.
+
+Setiap keputusan masuk tabel `review` dan event `task.reviewed` (`by`: `human`/`peer`, `round`); `opentask history <id>` menampilkannya. Identitas agent tidak diautentikasi, jadi `peer` melindungi dari kelalaian, bukan dari kecurangan yang disengaja.
+
 ## 6b. Hook git opsional
 
 `opentask hook install` menulis `pre-commit` yang menjalankan `opentask hook check`. Untuk **agent**, commit ditolak `E_OUT_OF_SCOPE` bila file yang di-stage tidak ada dalam scope claim yang dipegang di worktree ini, atau bila agent tidak memegang claim apa pun. **Human selalu boleh.** Scope tetap advisory untuk engine; hook ini lapisan tambahan yang bisa dihapus. Refuses menimpa hook yang tidak kami tulis (`--force`). Tidak ada file staged = lolos.

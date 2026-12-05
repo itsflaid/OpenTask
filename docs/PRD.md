@@ -84,7 +84,9 @@ OpenTask **bukan**: AI agent, model, todo list biasa, Jira clone, atau framework
 | F15 | MCP server | ada (V0.2) |
 | F16 | Handoff terstruktur, export/import markdown | ada (V0.3) |
 | F17 | Jalankan verify command, simpan evidence, gate sebelum review | ada (V0.4, ADR 0012) |
-| F18 | TUI | V0.5 |
+| F18 | TUI | ada (V0.5, ADR 0013) |
+| F19 | Review policy per task: human, peer (agent lain), self (self-review lalu human) | ada (ADR 0014) |
+| F20 | Riwayat: `history <id>` dan filter `log` | ada |
 
 ## 8. Alur contoh: Authentication System
 

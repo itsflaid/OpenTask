@@ -132,7 +132,9 @@ Human (run these in your own terminal):
 | `add`, `edit`, `dep add\|rm` | Create and shape tasks (`edit --parent` moves one) |
 | `list`, `show`, `ready`, `agents` | Look at the board |
 | `log [--agent a] [--since 2h] [--until d] [--type t] [--task id]` | Recent activity, filtered |
-| `history <id> [--tree]` | Who held a task and for how long, and every event in order |
+| `history <id> [--tree]` | Who held a task and for how long, every review, and every event in order |
+| `add/edit --review human\|peer\|self` | Who decides when work is submitted (default human) |
+| `agent reviews`, `agent review <id> approve\|reject -m` | Peer review: list and decide another agent's work, only on tasks a human opened to it |
 | `approve [-r]` | Approve agent drafts |
 | `review <id> approve\|reject` | Decide on submitted work |
 | `release`, `unblock`, `cancel`, `reopen` | Take control |

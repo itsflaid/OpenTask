@@ -19,7 +19,7 @@ OpenTask is the shared task board for every agent and human working in this repo
 3. **Read the contract and the handoff.** `opentask agent show <id>` prints the objective, file scope, constraints, acceptance criteria, the last structured handoff and recent notes. If the claim output says `taken over from ...`, it also prints the previous agent's handoff and any `contractDiff`; read both before touching anything.
 4. **Work inside the scope.** Edit only files you declared. If you need a file outside your scope, stop and read "When something goes wrong".
 5. **Report progress.** `opentask agent note <id> "<what you finished, what is next>"` after each meaningful step. Every note renews your lease. A lease is 30 minutes by default, and a task whose lease runs out can be taken by another agent. If a note replies that the contract changed, run `opentask agent show <id>` again before continuing.
-6. **Finish.** Only if you believe it passes: `opentask agent submit <id> -m "<what you did and the evidence>"`. **OpenTask runs the task's verify command itself in your worktree and rejects the submit with `E_VERIFY_FAILED` if it fails**; the evidence (exit code, output tail, commit sha) is stored. Run it yourself first, fix, then submit. The submit message still needs what you did. Submitting sends the task to a human; it does not mark it done.
+6. **Finish.** Only if you believe it passes: `opentask agent submit <id> -m "<what you did and the evidence>"`. **OpenTask runs the task's verify command itself in your worktree and rejects the submit with `E_VERIFY_FAILED` if it fails**; the evidence (exit code, output tail, commit sha) is stored. Run it yourself first, fix, then submit. The submit message still needs what you did. Submitting does not mark the task done: it goes to review. Who reviews depends on the task's review policy (`opentask agent show <id>` prints it): `human` (the default), `peer` (another agent, never you) or `self`. If it says `self`, submit also needs `--self-review "<what you checked against each acceptance criterion, one line each>"`; that is you checking your own work first, and a human still decides.
 
 ## When something goes wrong
 
@@ -42,7 +42,8 @@ OpenTask is the shared task board for every agent and human working in this repo
 
 ## Rules that do not bend
 
-- Only a human marks work done. Never run `opentask approve`, `review`, `cancel`, `reopen`, `unblock` or `release` (the human versions). They will refuse you, and trying is noise.
+- A human marks work done, or another agent when the human chose peer review for that task. You never decide your own work. Never run `opentask approve`, `review`, `cancel`, `reopen`, `unblock` or `release` (the human versions). They will refuse you, and trying is noise.
+- Never try to change a task's review policy. Only a human sets it.
 - Do not edit the OpenTask database or its files by hand.
 - Do not change the contract, scope or dependencies of a task you did not create.
 - Do not claim a task "to reserve it". Claim only what you start now.

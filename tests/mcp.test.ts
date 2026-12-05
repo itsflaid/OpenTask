@@ -103,12 +103,12 @@ describe('mcp server', () => {
     }
   });
 
-  it('exposes exactly the ten agent tools, and no human decision tool', async () => {
+  it('exposes exactly the agent tools, and none that approves, cancels or reopens', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOLS].sort());
 
     const names = tools.map((t) => t.name);
-    for (const forbidden of ['approve', 'review', 'cancel', 'reopen', 'unblock', 'release_force']) {
+    for (const forbidden of ['approve', 'cancel', 'reopen', 'unblock', 'release_force']) {
       expect(names).not.toContain(forbidden);
     }
     for (const forbidden of ['approve', 'cancel']) {
@@ -189,5 +189,15 @@ describe('mcp server', () => {
     });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('OPENTASK_AGENT');
+  });
+
+  it('lists reviewable work, and refuses a decision the task does not allow', async () => {
+    const queue = await call('reviews', {});
+    expect(queue.isError).toBe(false);
+    expect(queue.json).toEqual([]);
+    const refused = await call('review', { id: 1, decision: 'approve', comment: 'looks fine' });
+    expect(refused.isError).toBe(true);
+    const noComment = await call('review', { id: 1, decision: 'approve', comment: '' });
+    expect(noComment.isError).toBe(true);
   });
 });
