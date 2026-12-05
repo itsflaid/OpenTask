@@ -1,11 +1,16 @@
 ---
 name: opentask-review
-description: Prepare an evidence-based review of an OpenTask task in review, so a human can approve or reject quickly. Use when asked to check, audit or summarize submitted work. Never approves.
+description: Review work submitted to OpenTask: prepare an evidence-based review for a human, or decide as a peer when `opentask agent reviews` lists the task. Use when asked to check, audit, review or summarize submitted work.
 ---
 
-# Preparing a review
+# Reviewing submitted work
 
-A task in `review` is waiting for a human decision. You help the human decide. You do not decide. Approving, rejecting and marking done are human actions, and OpenTask refuses them from an agent session. Do not try to get around that.
+A task in `review` is waiting for a decision. Who may decide depends on the task's **review policy**, which only a human sets:
+
+- `human` (default) and `self`: a human decides. You prepare the review and give it to the user. You do not decide. OpenTask refuses `approve`, `reject` and `done` from an agent session on these tasks. Do not try to get around that.
+- `peer`: another agent decides. If `opentask agent reviews` lists the task, you may decide it with `opentask agent review <id> approve|reject -m "<what you checked and found>"`. You are never offered your own work, nor a task you ever worked on. A comment is required. A human can still overrule you, and after three sent-back rounds the task goes to a human.
+
+Either way the procedure is the same. The only difference is what you do at the end.
 
 ## Procedure
 
@@ -18,7 +23,7 @@ A task in `review` is waiting for a human decision. You help the human decide. Y
 
 ## Output
 
-Write the review in this shape and give it to the user:
+For `human` and `self` tasks, write the review in this shape and give it to the user. For a `peer` task, write the same thing as your `-m` comment, shorter, then decide:
 
 ```
 Task: OT-<id> <title>
@@ -37,6 +42,8 @@ Suggested rejection comment (only if needs changes):
 
 ## Do not
 
-- Do not run `opentask review`, `approve`, `reject`, `reopen` or `cancel`.
+- Do not run `opentask review`, `approve`, `reject`, `reopen` or `cancel` (the human versions). The only decision you may make is `opentask agent review` on a task that `opentask agent reviews` lists.
+- Do not approve a peer task whose checks failed or were skipped, or that you could not verify yourself. OpenTask refuses approval after a failed or skipped check; send it back with the reason instead.
+- Do not approve to be agreeable. A rejection with a clear reason is a good review; a rubber stamp is not.
 - Do not fix the code you are reviewing. A reviewer who edits has stopped reviewing. If a fix is needed, put it in the concerns.
 - Do not pass a task because the agent's message sounds confident.

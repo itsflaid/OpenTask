@@ -119,4 +119,26 @@ describe('what the database enforces by itself', () => {
     expect(() => db.exec("UPDATE task SET status = 'finished' WHERE id = 1")).toThrow(/CHECK/);
     expect(() => db.exec('INSERT INTO dependency (task_id, depends_on_id) VALUES (1, 1)')).toThrow(/CHECK/);
   });
+
+  it('upgrade a 0.1.0 (v3) database: tasks keep today\'s behavior and the review table works', () => {
+    const db = openRaw(':memory:');
+    for (const m of MIGRATIONS.filter((x) => x.version <= 3)) db.exec(m.sql);
+    db.exec('PRAGMA user_version = 3');
+    db.exec(`
+      INSERT INTO task (title, status, created_by, created_at, updated_at) VALUES ('in review','review','human',1,1);
+      INSERT INTO task (title, status, created_by, created_at, updated_at) VALUES ('finished','done','human',1,1);
+    `);
+
+    migrate(db);
+    expect(version(db)).toBe(LATEST_SCHEMA_VERSION);
+
+    const rows = db.prepare('SELECT title, status, review_policy, review_rounds, review_escalated FROM task ORDER BY id').all();
+    expect(rows).toEqual([
+      { title: 'in review', status: 'review', review_policy: 'human', review_rounds: 0, review_escalated: 0 },
+      { title: 'finished', status: 'done', review_policy: 'human', review_rounds: 0, review_escalated: 0 },
+    ]);
+    db.prepare("INSERT INTO review (task_id, epoch, round, kind, reviewer, verdict, created_at) VALUES (1, 1, 1, 'human', 'human', 'approve', 5)").run();
+    expect(() => db.prepare("UPDATE task SET review_policy = 'robot' WHERE id = 1").run()).toThrow();
+    expect(() => db.prepare("INSERT INTO review (task_id, epoch, round, kind, reviewer, verdict, created_at) VALUES (1, 1, 1, 'peer', 'a', 'maybe', 5)").run()).toThrow();
+  });
 });

@@ -427,13 +427,16 @@ describe('release, block, submit, review', () => {
     expect(engine.unblockTask(HUMAN, t.id).ready).toBe(true);
   });
 
-  it('only a human can mark work done, and only from review', () => {
+  it('with the default policy only a human can mark work done, and only from review', () => {
     const { engine } = makeEngine();
     const t = engine.createTask(HUMAN, { title: 't' });
     engine.claimTask(oc1, t.id);
-    expect(code(() => engine.reviewTask(oc1, t.id, 'approve'))).toBe('E_FORBIDDEN');
+    expect(code(() => engine.reviewTask(oc1, t.id, 'approve', 'my own work'))).toBe('E_INVALID_TRANSITION');
     expect(code(() => engine.reviewTask(HUMAN, t.id, 'approve'))).toBe('E_INVALID_TRANSITION');
     engine.submitTask(oc1, t.id, { summary: '14 tests pass' });
+    expect(engine.getTask(t.id).status).toBe('review');
+    expect(code(() => engine.reviewTask(oc1, t.id, 'approve', 'my own work'))).toBe('E_FORBIDDEN');
+    expect(code(() => engine.reviewTask(oc2, t.id, 'approve', 'looks fine'))).toBe('E_FORBIDDEN');
     expect(engine.getTask(t.id).status).toBe('review');
     expect(engine.reviewTask(HUMAN, t.id, 'approve').status).toBe('done');
   });

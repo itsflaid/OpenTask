@@ -7,10 +7,12 @@ import { normalizePattern, scopesOverlap } from '../shared/glob.js';
 import { actorRef, SYSTEM, type Actor } from './actor.js';
 import { parseContract, type Contract } from './contract.js';
 import { assertCan } from './permissions.js';
+import { REVIEW_POLICIES } from './types.js';
 import { assertTransition } from './transitions.js';
 import { defaultVerifyRunner, type VerifyRunner } from './verify.js';
 import type {
   AgentView,
+  ClaimHistory,
   ClaimResult,
   ClaimView,
   ContractChange,
@@ -21,7 +23,11 @@ import type {
   PreviousClaim,
   ReapedClaim,
   ReleaseReason,
+  ReviewPolicy,
+  ReviewState,
+  ReviewView,
   Summary,
+  TaskHistory,
   TaskStatus,
   TaskView,
   TouchResult,
@@ -52,6 +58,9 @@ interface TaskRow {
   status: TaskStatus;
   priority: number;
   assignee_hint: string | null;
+  review_policy: ReviewPolicy;
+  review_rounds: number;
+  review_escalated: number;
   contract: string;
   verify_cmd: string | null;
   evidence: string | null;
@@ -80,6 +89,8 @@ interface ClaimRow {
 
 export interface EngineOptions {
   clock?: Clock;
+  /** Peer rejections allowed before the task is handed to a human. Default 3. */
+  maxPeerRounds?: number;
   /** Lease length in seconds when a claim does not ask for one. Default 30 minutes. */
   defaultLeaseSec?: number;
   /** Reject `submit` when a verify command fails. Default true; set false to record only. */
@@ -103,6 +114,8 @@ export interface CreateTaskInput {
   verifyCmd?: string;
   dependsOn?: number[];
   assigneeHint?: string;
+  /** Humans only. Defaults to the parent's policy, or human. */
+  reviewPolicy?: ReviewPolicy;
 }
 
 export interface UpdateTaskInput {
@@ -114,6 +127,8 @@ export interface UpdateTaskInput {
   files?: string[];
   verifyCmd?: string | null;
   assigneeHint?: string | null;
+  /** Humans only. Changing it starts the peer rounds over. */
+  reviewPolicy?: ReviewPolicy;
 }
 
 export interface ClaimOptions {
@@ -123,6 +138,21 @@ export interface ClaimOptions {
   worktree?: string;
 }
 
+export interface EventQuery {
+  taskId?: number;
+  taskIds?: number[];
+  afterId?: number;
+  /** An agent id such as "opencode#1", or "human" or "system". */
+  actor?: string;
+  /** Prefix of the event type, such as "task." or "claim.expired". */
+  type?: string;
+  /** Epoch seconds, inclusive. */
+  since?: number;
+  until?: number;
+  limit?: number;
+  oldestFirst?: boolean;
+}
+
 export interface TaskFilter {
   status?: TaskStatus[];
   parentId?: number | null;
@@ -130,6 +160,8 @@ export interface TaskFilter {
 
 export interface SubmitOptions {
   summary?: string;
+  /** Required when the task's review policy is `self`: what you checked against the acceptance criteria. */
+  selfReview?: string;
   /** false skips the verify command and records `skipped` instead of running it. */
   verify?: boolean;
   /** Also run the verify command of every direct dependency that is done. */
@@ -209,6 +241,7 @@ export class Engine {
   private readonly verifyGate: boolean;
   private readonly verifyTimeoutMs: number;
   private readonly verifyRunner: VerifyRunner;
+  readonly maxPeerRounds: number;
 
   constructor(
     readonly db: Db,
@@ -219,6 +252,7 @@ export class Engine {
     this.verifyGate = opts.verifyGate ?? true;
     this.verifyTimeoutMs = opts.verifyTimeoutMs ?? 10 * 60_000;
     this.verifyRunner = opts.verifyRunner ?? defaultVerifyRunner;
+    this.maxPeerRounds = opts.maxPeerRounds ?? 3;
   }
 
   // ---------------------------------------------------------------- plumbing
@@ -365,6 +399,42 @@ export class Engine {
     return r.status;
   }
 
+  private reviewState(r: TaskRow): ReviewState {
+    const escalated = r.review_escalated === 1;
+    return {
+      policy: r.review_policy,
+      rounds: r.review_rounds,
+      maxRounds: this.maxPeerRounds,
+      escalated,
+      awaiting: r.status !== 'review' ? null : r.review_policy === 'peer' && !escalated ? 'peer' : 'human',
+      author: r.status === 'review' ? (this.submittedClaim(r.id)?.agent_id ?? null) : null,
+    };
+  }
+
+  /** The claim whose work is in review now: the most recent one that ended in a submit. */
+  private submittedClaim(taskId: number): ClaimRow | undefined {
+    return this.one<ClaimRow>(
+      "SELECT * FROM claim WHERE task_id = ? AND release_reason = 'submitted' ORDER BY epoch DESC LIMIT 1",
+      taskId,
+    );
+  }
+
+  private addReview(row: TaskRow, kind: ReviewView['kind'], reviewer: string, verdict: ReviewView['verdict'], comment: string): void {
+    this.run(
+      `INSERT INTO review (task_id, epoch, round, kind, reviewer, verdict, comment, evidence, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      row.id,
+      this.submittedClaim(row.id)?.epoch ?? 0,
+      row.review_rounds + 1,
+      kind,
+      reviewer,
+      verdict,
+      comment,
+      this.evidenceOf(row.evidence)?.status ?? 'none',
+      this.clock.now(),
+    );
+  }
+
   private view(r: TaskRow): TaskView {
     const kids = this.children(r);
     const dependsOn = this.depsOf(r.id);
@@ -380,6 +450,7 @@ export class Engine {
       effectiveStatus: this.effectiveStatus(r, kids),
       priority: r.priority,
       assigneeHint: r.assignee_hint,
+      review: this.reviewState(r),
       contract: parseContract(JSON.parse(r.contract)),
       contractVersion: r.contract_version,
       verifyCmd: r.verify_cmd,
@@ -496,10 +567,16 @@ export class Engine {
     }
     const contract = parseContract(input.contract ?? {});
     contract.scope.files = (input.files?.length ? input.files : contract.scope.files).map(normalizePattern);
+    if (input.reviewPolicy !== undefined) {
+      assertCan(actor, 'task.policy');
+      this.checkPolicy(input.reviewPolicy);
+    }
 
     return this.tx(() => {
+      let policy: ReviewPolicy = input.reviewPolicy ?? 'human';
       if (input.parentId !== undefined) {
         const parent = this.row(input.parentId);
+        if (input.reviewPolicy === undefined) policy = parent.review_policy;
         if (parent.status === 'done' || parent.status === 'cancelled') {
           throw new OpenTaskError('E_INVALID_INPUT', `parent task ${parent.id} is ${parent.status}`);
         }
@@ -510,15 +587,16 @@ export class Engine {
       const status: TaskStatus = actor.kind === 'agent' || input.draft ? 'draft' : 'todo';
       const now = this.clock.now();
       const { id } = this.run(
-        `INSERT INTO task (parent_id, title, description, status, priority, assignee_hint, contract,
+        `INSERT INTO task (parent_id, title, description, status, priority, assignee_hint, review_policy, contract,
                            verify_cmd, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         input.parentId ?? null,
         title,
         input.description ?? '',
         status,
         priority,
         input.assigneeHint ?? null,
+        policy,
         JSON.stringify(contract),
         input.verifyCmd ?? null,
         actorRef(actor),
@@ -526,7 +604,7 @@ export class Engine {
         now,
       );
       for (const dep of input.dependsOn ?? []) this.insertDependency(actor, id, dep);
-      this.event(actor, 'task.created', id, { title, status, parentId: input.parentId ?? null });
+      this.event(actor, 'task.created', id, { title, status, parentId: input.parentId ?? null, ...(policy !== 'human' ? { reviewPolicy: policy } : {}) });
       return this.view(this.row(id));
     });
   }
@@ -596,6 +674,15 @@ export class Engine {
         vals.push(patch.assigneeHint);
         changed.push('assigneeHint');
       }
+      if (patch.reviewPolicy !== undefined) {
+        assertCan(actor, 'task.policy');
+        this.checkPolicy(patch.reviewPolicy);
+        if (patch.reviewPolicy !== row.review_policy) {
+          sets.push('review_policy = ?', 'review_rounds = 0', 'review_escalated = 0');
+          vals.push(patch.reviewPolicy);
+          changed.push('reviewPolicy');
+        }
+      }
       if (sets.length === 0) return this.view(row);
       if (bump) sets.push('contract_version = contract_version + 1');
       sets.push('updated_at = ?');
@@ -646,6 +733,7 @@ export class Engine {
     return this.tx(() => {
       const row = this.row(id);
       this.setStatus(row, 'todo');
+      this.run('UPDATE task SET review_rounds = 0, review_escalated = 0 WHERE id = ?', id);
       this.event(actor, 'task.reopened', id, { from: row.status });
       return this.view(this.row(id));
     });
@@ -726,20 +814,48 @@ export class Engine {
     return this.listTasks({ status: ['todo'] }).filter((t) => t.ready);
   }
 
-  events(opts: { taskId?: number; limit?: number; afterId?: number } = {}): EventView[] {
+  /**
+   * Activity, newest first unless `oldestFirst`. Filters combine with AND.
+   * `actor` is an agent id ("opencode#1"), "human" or "system"; an agent also matches
+   * system events that name it, such as an expired lease. `type` matches a prefix
+   * ("task.", "claim.expired"). `since` and `until` are epoch seconds.
+   */
+  events(opts: EventQuery = {}): EventView[] {
     const where: string[] = [];
     const p: Param[] = [];
     if (opts.taskId !== undefined) {
       where.push('task_id = ?');
       p.push(opts.taskId);
     }
+    if (opts.taskIds !== undefined) {
+      if (opts.taskIds.length === 0) return [];
+      where.push(`task_id IN (${opts.taskIds.map(() => '?').join(',')})`);
+      p.push(...opts.taskIds);
+    }
     if (opts.afterId !== undefined) {
       where.push('id > ?');
       p.push(opts.afterId);
     }
+    if (opts.actor !== undefined) {
+      const ref = opts.actor === 'human' || opts.actor === 'system' ? opts.actor : `agent:${opts.actor}`;
+      where.push("(actor = ? OR json_extract(payload, '$.agent') = ?)");
+      p.push(ref, opts.actor);
+    }
+    if (opts.type !== undefined) {
+      where.push("substr(type, 1, ?) = ?");
+      p.push([...opts.type].length, opts.type);
+    }
+    if (opts.since !== undefined) {
+      where.push('ts >= ?');
+      p.push(opts.since);
+    }
+    if (opts.until !== undefined) {
+      where.push('ts <= ?');
+      p.push(opts.until);
+    }
     p.push(opts.limit ?? 50);
     const rows = this.all<{ id: number; ts: number; task_id: number | null; actor: string; type: string; payload: string }>(
-      `SELECT * FROM event ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`,
+      `SELECT * FROM event ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id ${opts.oldestFirst ? 'ASC' : 'DESC'} LIMIT ?`,
       ...p,
     );
     return rows.map((r) => ({
@@ -750,6 +866,31 @@ export class Engine {
       type: r.type,
       payload: JSON.parse(r.payload) as Record<string, unknown>,
     }));
+  }
+
+  /** Everything that happened to a task: who held it and for how long, and every event in order. */
+  history(taskId: number, opts: { tree?: boolean } = {}): TaskHistory {
+    const task = this.getTask(taskId);
+    const covers = opts.tree ? [taskId, ...this.descendantIds(taskId)] : [taskId];
+    const events = this.events({ taskIds: covers, oldestFirst: true, limit: 10_000 });
+    const now = this.clock.now();
+    const claims = this.all<ClaimRow>(
+      `SELECT * FROM claim WHERE task_id IN (${covers.map(() => '?').join(',')}) ORDER BY acquired_at, id`,
+      ...covers,
+    ).map(
+      (c): ClaimHistory => ({
+        taskId: c.task_id,
+        agentId: c.agent_id,
+        epoch: c.epoch,
+        acquiredAt: c.acquired_at,
+        releasedAt: c.released_at,
+        reason: c.release_reason,
+        worktree: c.worktree,
+        heldSec: Math.max(0, (c.released_at ?? now) - c.acquired_at),
+      }),
+    );
+    const reviews = covers.flatMap((id) => this.reviews(id)).sort((x, y) => x.id - y.id);
+    return { task, covers, claims, reviews, events };
   }
 
   agents(): AgentView[] {
@@ -1101,6 +1242,14 @@ export class Engine {
    */
   submitTask(actor: Actor, taskId: number, opts: SubmitOptions = {}): TaskView {
     const claim = this.ownedClaim(actor, taskId);
+    const selfReview = (opts.selfReview ?? '').trim();
+    if (this.row(taskId).review_policy === 'self' && !selfReview) {
+      throw new OpenTaskError(
+        'E_INVALID_INPUT',
+        `task ${taskId} needs a self-review before it can be submitted: say what you checked against each acceptance criterion (--self-review "...")`,
+        { taskId, reviewPolicy: 'self' },
+      );
+    }
     const now = this.clock.now();
     const cwd = claim.worktree ?? process.cwd();
     const plan = opts.verify === false ? [] : this.verifyCommands(taskId, opts.withDeps === true);
@@ -1135,34 +1284,128 @@ export class Engine {
       assertCan(actor, 'task.submit', { ownsClaim: true });
       this.endClaim(fresh, 'submitted');
       this.setStatus(row, 'review');
-      this.run('UPDATE task SET evidence = ? WHERE id = ?', JSON.stringify(evidence), taskId);
+      const escalated = row.review_policy === 'peer' && row.review_rounds >= this.maxPeerRounds;
+      this.run('UPDATE task SET evidence = ?, review_escalated = ? WHERE id = ?', JSON.stringify(evidence), escalated ? 1 : 0, taskId);
+      if (row.review_policy === 'self') this.addReview({ ...row, evidence: JSON.stringify(evidence) }, 'self', actorRef(actor), 'pass', selfReview);
       this.event(actor, 'task.submitted', taskId, {
         summary: opts.summary ?? null,
+        ...(row.review_policy === 'self' ? { selfReview } : {}),
         evidence: {
           status: evidence.status,
           runs: evidence.runs.map((r) => ({ taskId: r.taskId, exitCode: r.exitCode, timedOut: r.timedOut, sha: r.sha })),
         },
       });
+      if (escalated) {
+        this.event(SYSTEM, 'task.escalated', taskId, { rounds: row.review_rounds, reason: 'peer review did not converge' });
+      }
       return this.view(this.row(taskId));
     });
   }
 
-  /** Human decision on a task in review. Approve makes it done. Reject sends it back to the queue. */
+  private checkPolicy(policy: string): void {
+    if (!(REVIEW_POLICIES as readonly string[]).includes(policy)) {
+      throw new OpenTaskError('E_INVALID_INPUT', `review policy must be one of ${REVIEW_POLICIES.join(', ')}`, { policy });
+    }
+  }
+
+  /**
+   * Decide a task in review. A human always may: approve makes it done, reject sends it back
+   * to the queue. An agent may only when the task's policy is `peer`, the task has not been
+   * escalated, the agent neither submitted nor ever worked on it, and (to approve) the
+   * verification did not fail or get skipped. The human delegated that decision by choosing
+   * the policy (ADR 0014); a human can still overrule at any point.
+   */
   reviewTask(actor: Actor, taskId: number, decision: 'approve' | 'reject', comment?: string): TaskView {
+    if (actor.kind === 'agent') return this.peerReview(actor, taskId, decision, comment);
     assertCan(actor, 'task.review');
     return this.tx(() => {
       const row = this.row(taskId);
       if (row.status !== 'review') {
         throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} is ${row.status}, not in review`, { taskId });
       }
+      this.addReview(row, 'human', actorRef(actor), decision, (comment ?? '').trim());
       this.setStatus(row, decision === 'approve' ? 'done' : 'todo');
       this.event(actor, 'task.reviewed', taskId, {
         decision,
         comment: comment ?? null,
+        by: 'human',
         evidence: this.evidenceOf(row.evidence)?.status ?? 'none',
       });
       return this.view(this.row(taskId));
     });
+  }
+
+  private peerReview(actor: Actor, taskId: number, decision: 'approve' | 'reject', comment?: string): TaskView {
+    assertCan(actor, 'task.peer_review');
+    const text = (comment ?? '').trim();
+    if (!text) {
+      throw new OpenTaskError('E_INVALID_INPUT', 'a peer review needs a comment: say what you checked and what you found (-m "...")', { taskId });
+    }
+    return this.tx(() => {
+      const row = this.row(taskId);
+      if (row.status !== 'review') {
+        throw new OpenTaskError('E_INVALID_TRANSITION', `task ${taskId} is ${row.status}, not in review`, { taskId });
+      }
+      const deny = (why: string): never => {
+        throw new OpenTaskError('E_FORBIDDEN', why, { taskId, action: 'task.peer_review', actor: actorRef(actor) });
+      };
+      if (row.review_policy !== 'peer') deny(`task ${taskId} is not open to peer review (review policy: ${row.review_policy}); a human decides`);
+      if (row.review_escalated === 1) deny(`task ${taskId} was escalated to a human after ${row.review_rounds} peer rounds`);
+      if (this.submittedClaim(taskId)?.agent_id === actor.id) deny('you submitted this work; another agent must review it');
+      if (this.one('SELECT 1 AS x FROM claim WHERE task_id = ? AND agent_id = ? LIMIT 1', taskId, actor.id)) {
+        deny(`you worked on task ${taskId}; an agent that did not must review it`);
+      }
+      const evidence = this.evidenceOf(row.evidence);
+      if (decision === 'approve' && evidence && (evidence.status === 'failed' || evidence.status === 'skipped')) {
+        deny(`verification ${evidence.status} for task ${taskId}; only a human can approve it`);
+      }
+      this.upsertAgent(actor);
+      this.addReview(row, 'peer', actorRef(actor), decision, text);
+      if (decision === 'reject') this.run('UPDATE task SET review_rounds = review_rounds + 1 WHERE id = ?', taskId);
+      this.setStatus(row, decision === 'approve' ? 'done' : 'todo');
+      this.event(actor, 'task.reviewed', taskId, {
+        decision,
+        comment: text,
+        by: 'peer',
+        round: row.review_rounds + 1,
+        evidence: evidence?.status ?? 'none',
+      });
+      return this.view(this.row(taskId));
+    });
+  }
+
+  /**
+   * Tasks waiting for a decision. A human sees every task in review. An agent sees only
+   * those it may decide as a peer: policy peer, not escalated, and work it did not touch.
+   */
+  reviewQueue(actor: Actor): TaskView[] {
+    const inReview = this.listTasks({ status: ['review'] });
+    if (actor.kind === 'human') return inReview;
+    if (actor.kind !== 'agent') return [];
+    return inReview.filter((t) => {
+      if (t.review.awaiting !== 'peer') return false;
+      return !this.one('SELECT 1 AS x FROM claim WHERE task_id = ? AND agent_id = ? LIMIT 1', t.id, actor.id);
+    });
+  }
+
+  /** Every review of a task, oldest first. */
+  reviews(taskId: number): ReviewView[] {
+    this.row(taskId);
+    return this.all<{
+      id: number; task_id: number; epoch: number; round: number; kind: ReviewView['kind']; reviewer: string;
+      verdict: ReviewView['verdict']; comment: string; evidence: ReviewView['evidence']; created_at: number;
+    }>('SELECT * FROM review WHERE task_id = ? ORDER BY id', taskId).map((r) => ({
+      id: r.id,
+      taskId: r.task_id,
+      epoch: r.epoch,
+      round: r.round,
+      kind: r.kind,
+      reviewer: r.reviewer,
+      verdict: r.verdict,
+      comment: r.comment,
+      evidence: r.evidence,
+      createdAt: r.created_at,
+    }));
   }
 
   // ------------------------------------------------------------------- reaper

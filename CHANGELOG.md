@@ -4,6 +4,20 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- **Review policy** (ADR 0014). A human chooses per task who decides when work is submitted: `human` (the default, as before), `peer` (another agent) or `self` (the agent writes a self-review first, then a human decides). Set it with `opentask add --review peer`, `opentask edit <id> --review self` or the Review field on the board; subtasks inherit the parent's policy. Peer review is guarded: only a human sets the policy, an agent can never review its own work or a task it ever held, a comment is required, a failed or skipped check blocks approval, and after 3 sent-back rounds the task is handed to a human (`task.escalated`). A human can always overrule. New agent commands `opentask agent reviews` and `opentask agent review <id> approve|reject -m "..."` (MCP: `reviews`, `review`), and `submit --self-review`. Every decision is stored in a new `review` table and shown by `history`, `show` and the board.
+- `opentask history <id> [--tree]`: the story of a task. Who held it, from when to when, how long, and why the claim ended, then every event in order. `--tree` includes subtasks.
+- `opentask log` filters: `--agent`, `--since`, `--until` (`2h`, `3d`, `today`, `yesterday`, `2026-12-04`, `"2026-12-04 17:30"`) and `--type` (an event type prefix), combinable with `--task` and `-n`. `--agent` also finds system events that name the agent, such as an expired lease. Times show a date when the events span more than a day.
+- **Agent git rules** (ADR 0015). Agents commit with the git identity as configured and keep task ids and agent names out of commit subjects and branch names; the link to the task belongs in the commit body (`Task: OT-3`, `Agent: opencode#1`). `opentask hook install` now also writes a `commit-msg` hook (`opentask hook message <file>`) that rejects an agent commit with a long or empty subject, a task id or agent name in the subject, or such a name in the branch, and says what to write instead. Humans always pass; merges, reverts, fixups and squashes are skipped.
+- `opentask doctor` checks the git identity (warns when it is unset or when the repository overrides the global one), the hooks, and whether the current branch name carries a task id or agent name.
+
+### Changed
+
+- `opentask work` without `--branch` now names the branch after the task title (`feat/cart-api`, then `feat/cart-api-2` if taken) instead of `ot-<id>`.
+- Schema version 4. Existing databases upgrade automatically and every existing task keeps the `human` policy. **A database that was upgraded cannot be opened by 0.1.0** (`E_SCHEMA_TOO_NEW`), so everyone working in one repository needs the same version.
+- The AGENTS.md block and the `opentask-worker` and `opentask-review` skills describe self-review, peer review and the git rules. Run `opentask init` again to refresh them in a project.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

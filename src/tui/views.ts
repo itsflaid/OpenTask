@@ -195,6 +195,12 @@ export function nextStep(t: TaskView): { text: string; key?: string } {
     case 'review': {
       const ev = t.evidence;
       const checks = ev ? (ev.status === 'passed' ? 'Checks passed.' : ev.status === 'failed' ? 'Checks failed.' : `Checks ${ev.status}.`) : 'No checks ran.';
+      const r = t.review;
+      if (r.awaiting === 'peer') {
+        return { text: `Waiting for another agent to review it (round ${r.rounds + 1} of ${r.maxRounds + 1}). ${checks} You can decide too.`, key: 'r' };
+      }
+      if (r.escalated) return { text: `Escalated to you: peer review did not settle after ${r.rounds} rounds. ${checks}`, key: 'r' };
+      if (r.policy === 'self') return { text: `Submitted with a self-review by ${t.review.author ?? 'the agent'}. ${checks}`, key: 'r' };
       return { text: `Submitted for your review. ${checks}`, key: 'r' };
     }
     case 'blocked':
@@ -287,6 +293,11 @@ export function detailLines(t: TaskView, events: EventView[], o: { now: number; 
   if (c.scope.files.length) out.push(...flow(c.scope.files.map((f) => s(f, 'fg')), width, [s('files'.padEnd(LABEL_W), 'muted')], ' '.repeat(LABEL_W)));
   if (t.verifyCmd) out.push(...kv('verify', `$ ${t.verifyCmd}`, width, 'dim'));
   if (t.assigneeHint && t.claim) out.push(...kv('reserved', t.assigneeHint, width, 'dim'));
+  if (t.review.policy !== 'human') {
+    const r = t.review;
+    const extra = r.rounds > 0 ? ` ${sym.dot} ${r.rounds} sent back${r.escalated ? ' ' + sym.dot + ' escalated to you' : ''}` : '';
+    out.push(...kv('review', `${r.policy === 'peer' ? 'another agent' : 'self-review, then you'}${extra}`, width, 'dim'));
+  }
   if (out.length > 0 && out[out.length - 1]?.length !== 0) blank();
 
   // Evidence

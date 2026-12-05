@@ -24,6 +24,8 @@ export const MCP_TOOLS = [
   'block',
   'submit',
   'add',
+  'reviews',
+  'review',
 ] as const;
 
 const SERVER_NAME = 'opentask';
@@ -190,14 +192,16 @@ export function createMcpServer(ctx: McpContext): McpServer {
     'submit',
     {
       description:
-        'Hand the work over for human review. The verify command runs first in your worktree; a failure rejects this call with E_VERIFY_FAILED.',
+        'Hand the work over for review. The verify command runs first in your worktree; a failure rejects this call with E_VERIFY_FAILED. If the task asks for a self-review, pass self_review.',
       inputSchema: {
         id: idSchema,
         summary: z.string().optional().describe('Summary and evidence'),
         with_deps: z.boolean().optional().describe('Also run the verify command of direct dependencies that are done'),
+        self_review: z.string().optional().describe('What you checked against each acceptance criterion; required when the task asks for a self-review'),
       },
     },
-    ({ id, summary, with_deps }) => guard(() => engine.submitTask(actor, id, { summary, withDeps: with_deps })),
+    ({ id, summary, with_deps, self_review }) =>
+      guard(() => engine.submitTask(actor, id, { summary, withDeps: with_deps, selfReview: self_review })),
   );
 
   server.registerTool(
@@ -226,12 +230,35 @@ export function createMcpServer(ctx: McpContext): McpServer {
       ),
   );
 
+  server.registerTool(
+    'reviews',
+    {
+      description: 'Work submitted by other agents that you may review: tasks whose review policy is peer, not escalated, and that you did not touch.',
+      inputSchema: {},
+    },
+    () => guard(() => engine.reviewQueue(actor)),
+  );
+
+  server.registerTool(
+    'review',
+    {
+      description:
+        'Decide on another agent\'s work (approve makes it done, reject sends it back). Only for tasks listed by `reviews`. A comment is required. A human can always overrule.',
+      inputSchema: {
+        id: idSchema,
+        decision: z.enum(['approve', 'reject']),
+        comment: z.string().min(1).describe('What you checked and what you found'),
+      },
+    },
+    ({ id, decision, comment }) => guard(() => engine.reviewTask(actor, id, decision, comment)),
+  );
+
   return server;
 }
 
 /**
  * Start the stdio server. The process is the server: there is no daemon, and the
- * tool surface is the ten agent operations in `MCP_TOOLS`.
+ * tool surface is the agent operations in `MCP_TOOLS`.
  */
 export async function startMcpServer(
   env: NodeJS.ProcessEnv = process.env,

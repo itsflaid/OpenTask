@@ -320,7 +320,7 @@ export function App(props: AppProps): ReactElement {
         if (need(task, a.review, 'has not been submitted for review')) {
           const submitted = engine.events({ taskId: task.id, limit: 30 }).find((e) => e.type === 'task.submitted');
           const summary = typeof submitted?.payload.summary === 'string' ? submitted.payload.summary : null;
-          update({ modal: { kind: 'review', taskId: task.id, summary } });
+          update({ modal: { kind: 'review', taskId: task.id, summary, reviews: engine.reviews(task.id) } });
         }
         return;
       case 'p':
@@ -586,7 +586,7 @@ export function App(props: AppProps): ReactElement {
     else if (modal.kind === 'confirm') dialog = confirmDialog(modal);
     else {
       const t = snap.tasks.find((x) => x.id === modal.taskId);
-      if (t) dialog = reviewDialog(t, modal.summary, { width: dialogWidth, sym, now, maxLines: Math.max(6, layoutProbe.mainH - 4) });
+      if (t) dialog = reviewDialog(t, modal.summary, modal.reviews, { width: dialogWidth, sym, now, maxLines: Math.max(6, layoutProbe.mainH - 4) });
     }
   }
   // A dialog may take at most what leaves the board four rows to show.

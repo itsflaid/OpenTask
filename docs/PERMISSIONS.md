@@ -18,13 +18,16 @@ Sumber kebenaran adalah fungsi `can()` di `src/core/permissions.ts`; tabel ini a
 | `task.block` | ✓ | hanya pemegang claim | |
 | `task.unblock` | ✓ | | |
 | `task.submit` | ✓ | hanya pemegang claim; menjalankan `verify_cmd`, gagal → `E_VERIFY_FAILED` | |
-| `task.review` (approve/reject) | ✓ | | |
+| `task.review` (approve/reject) | ✓ | hanya bila policy task `peer`, bukan eskalasi, bukan pelaku atau pemegang task, dengan komentar (lihat ADR 0014) | |
+| `task.policy` (menetapkan review policy) | ✓ | | |
 | `claim.force_release` | ✓ | | |
 | `claim.reap` | | | ✓ |
 
 Catatan:
 
-- Agent **tidak pernah** dapat membuat task berstatus selain `draft`, menyetujui, menolak, membatalkan, membuka kembali, atau mengambil task dari agent lain.
+- Agent **tidak pernah** dapat membuat task berstatus selain `draft`, menyetujui draft, membatalkan, membuka kembali, mengambil task dari agent lain, atau menetapkan review policy.
+- Agent dapat approve atau reject task di `review` **hanya** bila manusia memilih policy `peer` untuk task itu, dan hanya bila ia bukan pelaku. Aturan lengkapnya ada di bagian *Review* di `docs/COORDINATION.md` dan ADR 0014. `self` tidak pernah memberi agent hak memutuskan.
+- Identitas agent tidak diautentikasi, jadi `peer` bukan pertahanan terhadap agent yang sengaja berpura-pura menjadi agent lain.
 - Agent yang menambah anak di bawah task milik human tidak mengubah task itu sampai human menyetujui anak tersebut (anak `draft` tidak dihitung terhadap induk yang bukan draft).
 - Pemulihan lease (`reap`) dipicu implisit oleh `claim` dan pembacaan antrean; `opentask reap` adalah pemicu manual untuk human.
 
@@ -58,4 +61,4 @@ Ini adalah keputusan sadar untuk MVP lokal (ADR 0009): memasang autentikasi pada
 - **Permukaan MCP hanya agent** (V0.2): agent yang terhubung lewat MCP tidak memiliki tool approve/cancel sama sekali.
 - Token per-aktor yang disimpan di luar jangkauan agent, bila dibutuhkan.
 - Menjalankan agent sebagai pengguna OS lain, dengan database hanya-baca untuk mereka dan akses tulis lewat satu antarmuka.
-- Hook git yang memeriksa file yang diubah terhadap scope claim. **Ada (V0.4):** `opentask hook install` + `opentask hook check`; bukan aksi engine, human selalu lolos, agent harus memegang claim dan file staged harus di dalam scope.
+- Hook git yang memeriksa file yang diubah terhadap scope claim. **Ada (V0.4):** `opentask hook install` + `opentask hook check`; bukan aksi engine, human selalu lolos, agent harus memegang claim dan file staged harus di dalam scope. **Ada (0.2):** hook `commit-msg` (`opentask hook message`) menolak subjek commit dan nama branch agent yang memuat id task atau identitas agent (ADR 0015); human selalu lolos, dan seperti hook lain ini lapisan tambahan yang dapat dihapus.

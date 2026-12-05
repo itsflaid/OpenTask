@@ -31,6 +31,15 @@ export interface WorkResult {
   warnings: string[];
 }
 
+/** `base`, or `base-2`, `base-3`... when a branch of that name already exists. */
+export function uniqueBranch(repoRoot: string, base: string): string {
+  for (let n = 1; n < 100; n++) {
+    const name = n === 1 ? base : `${base}-${n}`;
+    if (!git(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).ok) return name;
+  }
+  return base;
+}
+
 function git(cwd: string, args: string[]): { ok: boolean; status: number | null; out: string; err: string } {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   return { ok: r.status === 0, status: r.status, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };

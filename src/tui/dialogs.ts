@@ -1,5 +1,5 @@
 import { ref } from '../cli/format.js';
-import type { TaskView } from '../core/index.js';
+import type { ReviewView, TaskView } from '../core/index.js';
 import type { FormState } from './forms.js';
 import { visibleField, type TextState } from './input.js';
 import { s, type Line, type Seg } from './lines.js';
@@ -36,6 +36,8 @@ export interface ReviewModal {
   taskId: number;
   /** What the agent wrote when it submitted. */
   summary: string | null;
+  /** Reviews already written for the work in front of you (a self-review, peer rounds). */
+  reviews: ReviewView[];
 }
 
 export interface HelpModal {
@@ -116,7 +118,7 @@ export function confirmDialog(c: ConfirmModal): Dialog {
 }
 
 /** What a reviewer needs on one screen: what the agent claims, what the checks say, and what "done" means. */
-export function reviewDialog(t: TaskView, summary: string | null, o: { width: number; sym: TuiSymbols; now: number; maxLines: number }): Dialog {
+export function reviewDialog(t: TaskView, summary: string | null, reviews: ReviewView[], o: { width: number; sym: TuiSymbols; now: number; maxLines: number }): Dialog {
   const { sym } = o;
   const inner = Math.max(20, o.width - 4);
   const lines: Line[] = [];
@@ -124,6 +126,11 @@ export function reviewDialog(t: TaskView, summary: string | null, o: { width: nu
 
   if (summary) {
     wrap(summary, inner - 11).forEach((l, i) => lines.push([s(' '), s(i === 0 ? 'agent says'.padEnd(11) : ' '.repeat(11), 'muted'), s(l, 'fg')]));
+  }
+  for (const r of reviews.slice(-3)) {
+    const label = r.kind === 'self' ? 'self-review' : r.kind === 'peer' ? `${r.reviewer.replace(/^agent:/, '')}`.slice(0, 10) : 'you';
+    const verdict = r.kind === 'self' ? '' : r.verdict === 'approve' ? 'approved: ' : 'sent back: ';
+    wrap(`${verdict}${r.comment}`, inner - 11).forEach((l, i) => lines.push([s(' '), s(i === 0 ? label.padEnd(11) : ' '.repeat(11), 'muted'), s(l, r.verdict === 'reject' ? 'warn' : 'fg')]));
   }
   const ev = t.evidence;
   if (ev) {

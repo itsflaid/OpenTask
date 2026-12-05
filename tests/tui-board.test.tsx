@@ -406,6 +406,70 @@ describe('human actions on the board', () => {
   });
 });
 
+describe('review policy on the board', () => {
+  function peerTask() {
+    const { engine } = makeEngine();
+    const t = engine.createTask(HUMAN, { title: 'Cart API', reviewPolicy: 'peer', contract: { acceptance: ['add works'] } });
+    engine.claimTask(ai, t.id);
+    engine.submitTask(ai, t.id, { summary: 'done' });
+    return { engine, id: t.id };
+  }
+
+  it('says that another agent is expected to review, and that the human may decide too', async () => {
+    const { engine } = peerTask();
+    const b = await open(engine);
+    const f = b.frame().replace(/\s+/g, ' ');
+    expect(f).toContain('Waiting for another agent to review it (round 1 of 4)');
+    expect(f).toContain('You can decide too');
+    expect(f).toMatch(/review another agent/);
+  });
+
+  it('shows the peer notes in the review dialog, and says when it was escalated to you', async () => {
+    const { engine, id } = peerTask();
+    engine.reviewTask(other, id, 'reject', 'no test for clearing the cart');
+    for (let i = 0; i < 3; i++) {
+      engine.claimTask(ai, id);
+      engine.submitTask(ai, id, { summary: 'again' });
+      if (i < 2) engine.reviewTask(other, id, 'reject', `round ${i + 2} problem`);
+    }
+    const b = await open(engine);
+    expect(b.frame().replace(/\s+/g, ' ')).toContain('Escalated to you');
+    await b.press('r');
+    const f = b.frame().replace(/\s+/g, ' ');
+    expect(f).toContain('Review OT-1');
+    expect(f).toContain('claude');
+    expect(f).toContain('sent back: round 3 problem');
+  });
+
+  it('chooses the review policy in the form', async () => {
+    const { engine } = makeEngine();
+    const b = await open(engine);
+    await b.press('n');
+    await b.type('Add coupons');
+    for (let i = 0; i < 6; i++) await b.press('tab');
+    expect(b.frame()).toContain('Review');
+    await b.press('ctrl-u');
+    await b.type('robot');
+    await b.press('ctrl-s');
+    expect(b.frame()).toContain('Review is human, peer or self.');
+    expect(engine.listTasks()).toHaveLength(0);
+    await b.press('ctrl-u');
+    await b.type('PEER');
+    await b.press('ctrl-s');
+    expect(engine.listTasks()[0]?.review.policy).toBe('peer');
+  });
+
+  it('a new subtask starts with the parent policy', async () => {
+    const { engine } = makeEngine();
+    engine.createTask(HUMAN, { title: 'Group', reviewPolicy: 'self' });
+    const b = await open(engine);
+    await b.press('N');
+    await b.type('Child');
+    await b.press('ctrl-s');
+    expect(engine.listTasks().find((t) => t.title === 'Child')?.review.policy).toBe('self');
+  });
+});
+
 describe('live updates', () => {
   it('picks up changes another process makes to the same database', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ot-board-'));

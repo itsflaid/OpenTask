@@ -84,7 +84,7 @@ opentask list
 Start each agent in its own git worktree, with a name:
 
 ```bash
-opentask work 1 --as opencode#1     # worktree, branch and claim in one step
+opentask work 1 --as opencode#1     # worktree, branch (feat/<title>) and claim in one step
 (cd ../your-repo-ot1 && OPENTASK_AGENT=opencode#1 opencode)
 ```
 
@@ -130,14 +130,18 @@ Human (run these in your own terminal):
 |---|---|
 | `init` | Set up database, AGENTS.md block and skills |
 | `add`, `edit`, `dep add\|rm` | Create and shape tasks (`edit --parent` moves one) |
-| `list`, `show`, `ready`, `log`, `agents` | Look at the board |
+| `list`, `show`, `ready`, `agents` | Look at the board |
+| `log [--agent a] [--since 2h] [--until d] [--type t] [--task id]` | Recent activity, filtered |
+| `history <id> [--tree]` | Who held a task and for how long, every review, and every event in order |
+| `add/edit --review human\|peer\|self` | Who decides when work is submitted (default human) |
+| `agent reviews`, `agent review <id> approve\|reject -m` | Peer review: list and decide another agent's work, only on tasks a human opened to it |
 | `approve [-r]` | Approve agent drafts |
 | `review <id> approve\|reject` | Decide on submitted work |
 | `release`, `unblock`, `cancel`, `reopen` | Take control |
 | `work <id>` | Create a worktree and branch, claim the task, print the next step |
 | `export [id]`, `import <file>` | Move a plan in and out as markdown (import creates drafts unless `--approve`) |
 | `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
-| `hook install`, `hook check` | Optional pre-commit hook rejecting commits outside your claim scope |
+| `hook install`, `hook check`, `hook message` | Optional git hooks: `pre-commit` rejects commits outside your claim scope; `commit-msg` rejects agent commits whose subject or branch carries a task id or agent name |
 | `board` | Interactive terminal board with every human action (`board --once` prints one frame) |
 | `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 

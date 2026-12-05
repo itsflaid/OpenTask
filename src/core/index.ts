@@ -1,5 +1,5 @@
 export { Engine } from './engine.js';
-export type { ClaimOptions, CreateTaskInput, EngineOptions, SubmitOptions, TaskFilter, UpdateTaskInput } from './engine.js';
+export type { ClaimOptions, CreateTaskInput, EngineOptions, EventQuery, SubmitOptions, TaskFilter, UpdateTaskInput } from './engine.js';
 export { defaultVerifyRunner, clipTail, gitSha } from './verify.js';
 export type { VerifyContext, VerifyOutcome, VerifyRunner } from './verify.js';
 export { HUMAN, SYSTEM, agentActor, actorRef } from './actor.js';
@@ -10,5 +10,5 @@ export type { Action } from './permissions.js';
 export { TRANSITIONS, canTransition, assertTransition } from './transitions.js';
 export { ContractSchema, parseContract } from './contract.js';
 export type { Contract } from './contract.js';
-export { TASK_STATUSES } from './types.js';
+export { TASK_STATUSES, REVIEW_POLICIES } from './types.js';
 export type * from './types.js';

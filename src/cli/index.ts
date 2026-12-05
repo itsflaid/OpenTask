@@ -3,7 +3,7 @@ import { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openDb } from '../db/open.js';
-import { Engine, HUMAN, type Actor, type Evidence, type TaskView } from './runtime.js';
+import { Engine, HUMAN, type Actor, type Evidence, type ReviewPolicy, type TaskView } from './runtime.js';
 import { gateHuman } from './guard.js';
 import { resolveAgentActor } from './identity.js';
 import { installSkills, upsertAgentsBlock, type SkillsTarget } from './init.js';
@@ -12,8 +12,10 @@ import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
 import { VERSION } from '../version.js';
 import { renderDoctor, runDoctor } from './doctor.js';
-import { startWork } from './work.js';
-import { checkHook, installHook } from './hook.js';
+import { parseWhen } from './when.js';
+import { startWork, uniqueBranch } from './work.js';
+import { checkHook, checkMessageFile, installHook, installMessageHook } from './hook.js';
+import { branchFromTitle } from './gitrules.js';
 import { exportPlan, parsePlan, type PlanTask } from './markdown.js';
 import {
   displayOf,
@@ -23,6 +25,7 @@ import {
   renderBar,
   renderEvents,
   renderEvidence,
+  renderHistory,
   renderTask,
   renderTaskLine,
   renderTree,
@@ -167,6 +170,7 @@ program
   .option('--for <agent>', 'reserve for an agent name or provider')
   .option('--accept <text>', 'acceptance criterion (repeatable)', collect)
   .option('--draft', 'create as a draft')
+  .option('--review <who>', 'who decides when it is submitted: human (default), peer (another agent) or self (a self-review, then you)')
   .action(
     act('human', (ctx, title: string[], o: Record<string, unknown>) => {
       const task = ctx.engine.createTask(ctx.actor, {
@@ -178,6 +182,7 @@ program
         verifyCmd: o.verify as string | undefined,
         assigneeHint: o.for as string | undefined,
         draft: Boolean(o.draft),
+        reviewPolicy: o.review as ReviewPolicy | undefined,
         contract: { acceptance: (o.accept as string[] | undefined) ?? [] },
       });
       addDeps(ctx, task.id, o.after as string[] | undefined);
@@ -236,6 +241,7 @@ program
   .option('--files <glob>', 'replace the file scope (repeatable)', collect)
   .option('--verify <cmd>')
   .option('--for <agent>')
+  .option('--review <who>', 'who decides when it is submitted: human, peer or self')
   .action(
     act('human', (ctx, id: string, o: Record<string, unknown>) => {
       const v = ctx.engine.updateTask(ctx.actor, parseId(id), {
@@ -246,6 +252,7 @@ program
         files: o.files as string[] | undefined,
         verifyCmd: o.verify as string | undefined,
         assigneeHint: o.for as string | undefined,
+        reviewPolicy: o.review as ReviewPolicy | undefined,
       });
       emit(ctx, v, () => `${makeStyle().ok('✓')} ${renderTaskLine(v, ctx.now)}`);
     }),
@@ -331,13 +338,39 @@ program
 
 program
   .command('log')
-  .description('Recent activity')
+  .description('Recent activity, newest last. Filters combine.')
   .option('-n, --limit <n>', 'how many events', '20')
   .option('--task <id>', 'only this task')
+  .option('--agent <id>', 'only this agent (or "human")')
+  .option('--since <when>', 'from 2h, 3d, today, yesterday or 2026-12-04')
+  .option('--until <when>', 'up to the same kinds of time')
+  .option('--type <prefix>', 'event type prefix, for example task.submitted or claim.')
   .action(
-    act('human', (ctx, o: { limit: string; task?: string }) => {
-      const ev = ctx.engine.events({ limit: Number(o.limit), taskId: o.task ? parseId(o.task) : undefined }).reverse();
-      emit(ctx, ev, () => (ev.length ? renderEvents(ev) : makeStyle().muted('No activity yet.')));
+    act('human', (ctx, o: { limit: string; task?: string; agent?: string; since?: string; until?: string; type?: string }) => {
+      const limit = Number(o.limit);
+      if (!Number.isInteger(limit) || limit < 1) throw new OpenTaskError('E_INVALID_INPUT', `"${o.limit}" is not a number of events`);
+      const ev = ctx.engine
+        .events({
+          limit,
+          taskId: o.task ? parseId(o.task) : undefined,
+          actor: o.agent?.trim() || undefined,
+          type: o.type?.trim() || undefined,
+          since: o.since ? parseWhen(o.since, ctx.now) : undefined,
+          until: o.until ? parseWhen(o.until, ctx.now) : undefined,
+        })
+        .reverse();
+      emit(ctx, ev, () => (ev.length ? renderEvents(ev) : makeStyle().muted('Nothing matches.')));
+    }),
+  );
+
+program
+  .command('history <id>')
+  .description('Everything that happened to a task: who held it and for how long, and every event in order')
+  .option('--tree', 'include its subtasks')
+  .action(
+    act('human', (ctx, id: string, o: { tree?: boolean }) => {
+      const h = ctx.engine.history(parseId(id), { tree: Boolean(o.tree) });
+      emit(ctx, h, () => renderHistory(h, ctx.now));
     }),
   );
 
@@ -370,7 +403,7 @@ program
   .command('work <id>')
   .description('Create a worktree and branch for a task, claim it, and show how to start there')
   .option('--as <name>', 'agent name that will hold the claim (default: derived from the folder)')
-  .option('--branch <name>', 'branch to create (default ot-<id>)')
+  .option('--branch <name>', 'branch to create (default feat/<slug of the title>, with no task id or agent name)')
   .option('--path <dir>', 'worktree path (default a sibling of the current worktree)')
   .option('--from <ref>', 'commit, branch or tag to start from', 'HEAD')
   .option('--files <glob>', 'file or glob the claim will edit (repeatable); defaults to the contract scope', collect)
@@ -384,7 +417,7 @@ program
       const r = startWork(ctx.engine, taskId, {
         repoRoot: ctx.worktreeRoot,
         worktree,
-        branch: o.branch ?? `ot-${taskId}`,
+        branch: o.branch ?? uniqueBranch(ctx.worktreeRoot, branchFromTitle(ctx.engine.getTask(taskId).title)),
         from: o.from,
         as: o.as,
         files: o.files,
@@ -605,7 +638,7 @@ program
 
 // ------------------------------------------------------------------ git hook
 
-const hook = program.command('hook').description('Optional git hook that rejects commits outside your claim scope');
+const hook = program.command('hook').description('Optional git hooks: no commits outside your claim scope, no task id or agent name in agent commit messages');
 
 hook
   .command('check')
@@ -632,13 +665,39 @@ hook
   );
 
 hook
+  .command('message <file>')
+  .description('Check a commit message file (runs as the commit-msg hook). Agents: no task id or agent name in the subject or the branch name. Always allowed for humans.')
+  .action(
+    act('human', (ctx, file: string) => {
+      const named = process.env.OPENTASK_AGENT?.trim();
+      const actor: Actor = named ? resolveAgentActor(process.env, ctx.worktreeRoot) : HUMAN;
+      const r = checkMessageFile(actor, ctx.worktreeRoot, file);
+      if (!r.ok) {
+        const fix = [
+          r.suggestion ? `use a plain subject: ${r.suggestion}` : '',
+          r.trailers.length ? `and put this in the body instead: ${r.trailers.join(' | ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        throw new OpenTaskError('E_INVALID_INPUT', `commit message rejected: ${r.problems.join('; ')}.${fix ? ' ' + fix + '.' : ''}`, {
+          subject: r.subject,
+          problems: r.problems,
+          suggestion: r.suggestion,
+          trailers: r.trailers,
+        });
+      }
+      emit(ctx, r, () => `${makeStyle().ok('✓')} commit message ok`);
+    }),
+  );
+
+hook
   .command('install')
-  .description('Write .git/hooks/pre-commit running opentask hook check. Refuses to overwrite a hook it did not write.')
-  .option('--force', 'overwrite an existing pre-commit hook')
+  .description('Write the pre-commit and commit-msg hooks. Refuses to overwrite a hook it did not write.')
+  .option('--force', 'overwrite existing hooks')
   .action(
     act('human', (ctx, o: { force?: boolean }) => {
-      const file = installHook(ctx.worktreeRoot, Boolean(o.force));
-      emit(ctx, { file }, () => `${makeStyle().ok('✓')} pre-commit hook  ${makeStyle().dim(file)}`);
+      const files = [installHook(ctx.worktreeRoot, Boolean(o.force)), installMessageHook(ctx.worktreeRoot, Boolean(o.force))];
+      emit(ctx, { file: files[0], files }, () => files.map((f) => `${makeStyle().ok('✓')} ${path.basename(f)} hook  ${makeStyle().dim(f)}`).join('\n'));
     }, true),
   );
 
@@ -796,10 +855,12 @@ agent
   .option('-m, --message <text>', 'summary and evidence')
   .option('--with-deps', 'also run the verify command of direct dependencies that are done')
   .option('--no-verify', 'do not run the verify command; record it as skipped')
+  .option('--self-review <text>', 'what you checked against each acceptance criterion (required when the task asks for a self-review)')
   .action(
-    act('agent', (ctx, id: string, o: { message?: string; withDeps?: boolean; verify?: boolean }) => {
+    act('agent', (ctx, id: string, o: { message?: string; withDeps?: boolean; verify?: boolean; selfReview?: string }) => {
       const v = ctx.engine.submitTask(ctx.actor, parseId(id), {
         summary: o.message,
+        selfReview: o.selfReview,
         withDeps: o.withDeps,
         verify: o.verify,
       });
@@ -808,6 +869,45 @@ agent
         const lines = [`${st.ok('✓')} submitted  ${renderTaskLine(v, ctx.now)}`];
         if (v.evidence) lines.push(...renderEvidence(v.evidence, st, v.id).map((l) => `  ${l}`));
         return lines.join('\n');
+      });
+    }),
+  );
+
+agent
+  .command('reviews')
+  .description('Work submitted by other agents that you may review (tasks whose review policy is peer)')
+  .action(
+    act('agent', (ctx) => {
+      const q = ctx.engine.reviewQueue(ctx.actor);
+      emit(ctx, q, () => {
+        const st = makeStyle();
+        if (q.length === 0) return st.muted('Nothing for you to review.');
+        return q
+          .map((v) => {
+            const out = [`${renderTaskLine(v, ctx.now)}`];
+            const by = v.review.author ? `by ${v.review.author}` : '';
+            const checks = v.evidence ? `checks ${v.evidence.status}` : 'no checks';
+            const branch = v.handoff?.branch ? `branch ${v.handoff.branch}` : '';
+            out.push(`    ${st.muted([by, checks, branch, `round ${v.review.rounds + 1}/${v.review.maxRounds + 1}`].filter(Boolean).join('  ·  '))}`);
+            return out.join('\n');
+          })
+          .join('\n');
+      });
+    }),
+  );
+
+agent
+  .command('review <id> <decision>')
+  .description('Decide on another agent\'s work: approve or reject. Only for tasks whose review policy is peer. A comment is required.')
+  .requiredOption('-m, --message <text>', 'what you checked and what you found')
+  .action(
+    act('agent', (ctx, id: string, decision: string, o: { message: string }) => {
+      if (decision !== 'approve' && decision !== 'reject') throw new OpenTaskError('E_INVALID_INPUT', 'decision must be approve or reject');
+      const v = ctx.engine.reviewTask(ctx.actor, parseId(id), decision, o.message);
+      emit(ctx, v, () => {
+        const st = makeStyle();
+        const tail = decision === 'approve' ? st.ok('done') : st.muted(`back in the queue, round ${v.review.rounds}/${v.review.maxRounds}`);
+        return `${st.ok('✓')} ${decision === 'approve' ? 'approved' : 'sent back'}  ${renderTaskLine(v, ctx.now)}  ${tail}`;
       });
     }),
   );

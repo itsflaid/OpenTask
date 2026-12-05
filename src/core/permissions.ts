@@ -17,6 +17,8 @@ export type Action =
   | 'task.unblock'
   | 'task.submit'
   | 'task.review'
+  | 'task.peer_review'
+  | 'task.policy'
   | 'dependency.edit'
   | 'claim.force_release'
   | 'claim.reap';
@@ -39,6 +41,7 @@ export function can(actor: Actor, action: Action, ctx: PermissionContext = {}): 
         case 'task.read':
         case 'task.create':
         case 'task.claim':
+        case 'task.peer_review': // which tasks, is decided by the engine (policy, author, evidence)
           return true;
         case 'task.edit':
         case 'dependency.edit':
