@@ -12,6 +12,7 @@ import { locate } from '../shared/paths.js';
 import { OpenTaskError } from '../shared/errors.js';
 import { VERSION } from '../version.js';
 import { renderDoctor, runDoctor } from './doctor.js';
+import { parseWhen } from './when.js';
 import { startWork } from './work.js';
 import { checkHook, installHook } from './hook.js';
 import { exportPlan, parsePlan, type PlanTask } from './markdown.js';
@@ -23,6 +24,7 @@ import {
   renderBar,
   renderEvents,
   renderEvidence,
+  renderHistory,
   renderTask,
   renderTaskLine,
   renderTree,
@@ -331,13 +333,39 @@ program
 
 program
   .command('log')
-  .description('Recent activity')
+  .description('Recent activity, newest last. Filters combine.')
   .option('-n, --limit <n>', 'how many events', '20')
   .option('--task <id>', 'only this task')
+  .option('--agent <id>', 'only this agent (or "human")')
+  .option('--since <when>', 'from 2h, 3d, today, yesterday or 2026-12-04')
+  .option('--until <when>', 'up to the same kinds of time')
+  .option('--type <prefix>', 'event type prefix, for example task.submitted or claim.')
   .action(
-    act('human', (ctx, o: { limit: string; task?: string }) => {
-      const ev = ctx.engine.events({ limit: Number(o.limit), taskId: o.task ? parseId(o.task) : undefined }).reverse();
-      emit(ctx, ev, () => (ev.length ? renderEvents(ev) : makeStyle().muted('No activity yet.')));
+    act('human', (ctx, o: { limit: string; task?: string; agent?: string; since?: string; until?: string; type?: string }) => {
+      const limit = Number(o.limit);
+      if (!Number.isInteger(limit) || limit < 1) throw new OpenTaskError('E_INVALID_INPUT', `"${o.limit}" is not a number of events`);
+      const ev = ctx.engine
+        .events({
+          limit,
+          taskId: o.task ? parseId(o.task) : undefined,
+          actor: o.agent?.trim() || undefined,
+          type: o.type?.trim() || undefined,
+          since: o.since ? parseWhen(o.since, ctx.now) : undefined,
+          until: o.until ? parseWhen(o.until, ctx.now) : undefined,
+        })
+        .reverse();
+      emit(ctx, ev, () => (ev.length ? renderEvents(ev) : makeStyle().muted('Nothing matches.')));
+    }),
+  );
+
+program
+  .command('history <id>')
+  .description('Everything that happened to a task: who held it and for how long, and every event in order')
+  .option('--tree', 'include its subtasks')
+  .action(
+    act('human', (ctx, id: string, o: { tree?: boolean }) => {
+      const h = ctx.engine.history(parseId(id), { tree: Boolean(o.tree) });
+      emit(ctx, h, () => renderHistory(h, ctx.now));
     }),
   );
 

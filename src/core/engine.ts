@@ -11,6 +11,7 @@ import { assertTransition } from './transitions.js';
 import { defaultVerifyRunner, type VerifyRunner } from './verify.js';
 import type {
   AgentView,
+  ClaimHistory,
   ClaimResult,
   ClaimView,
   ContractChange,
@@ -22,6 +23,7 @@ import type {
   ReapedClaim,
   ReleaseReason,
   Summary,
+  TaskHistory,
   TaskStatus,
   TaskView,
   TouchResult,
@@ -121,6 +123,21 @@ export interface ClaimOptions {
   files?: string[];
   leaseSec?: number;
   worktree?: string;
+}
+
+export interface EventQuery {
+  taskId?: number;
+  taskIds?: number[];
+  afterId?: number;
+  /** An agent id such as "opencode#1", or "human" or "system". */
+  actor?: string;
+  /** Prefix of the event type, such as "task." or "claim.expired". */
+  type?: string;
+  /** Epoch seconds, inclusive. */
+  since?: number;
+  until?: number;
+  limit?: number;
+  oldestFirst?: boolean;
 }
 
 export interface TaskFilter {
@@ -726,20 +743,48 @@ export class Engine {
     return this.listTasks({ status: ['todo'] }).filter((t) => t.ready);
   }
 
-  events(opts: { taskId?: number; limit?: number; afterId?: number } = {}): EventView[] {
+  /**
+   * Activity, newest first unless `oldestFirst`. Filters combine with AND.
+   * `actor` is an agent id ("opencode#1"), "human" or "system"; an agent also matches
+   * system events that name it, such as an expired lease. `type` matches a prefix
+   * ("task.", "claim.expired"). `since` and `until` are epoch seconds.
+   */
+  events(opts: EventQuery = {}): EventView[] {
     const where: string[] = [];
     const p: Param[] = [];
     if (opts.taskId !== undefined) {
       where.push('task_id = ?');
       p.push(opts.taskId);
     }
+    if (opts.taskIds !== undefined) {
+      if (opts.taskIds.length === 0) return [];
+      where.push(`task_id IN (${opts.taskIds.map(() => '?').join(',')})`);
+      p.push(...opts.taskIds);
+    }
     if (opts.afterId !== undefined) {
       where.push('id > ?');
       p.push(opts.afterId);
     }
+    if (opts.actor !== undefined) {
+      const ref = opts.actor === 'human' || opts.actor === 'system' ? opts.actor : `agent:${opts.actor}`;
+      where.push("(actor = ? OR json_extract(payload, '$.agent') = ?)");
+      p.push(ref, opts.actor);
+    }
+    if (opts.type !== undefined) {
+      where.push("substr(type, 1, ?) = ?");
+      p.push([...opts.type].length, opts.type);
+    }
+    if (opts.since !== undefined) {
+      where.push('ts >= ?');
+      p.push(opts.since);
+    }
+    if (opts.until !== undefined) {
+      where.push('ts <= ?');
+      p.push(opts.until);
+    }
     p.push(opts.limit ?? 50);
     const rows = this.all<{ id: number; ts: number; task_id: number | null; actor: string; type: string; payload: string }>(
-      `SELECT * FROM event ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`,
+      `SELECT * FROM event ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id ${opts.oldestFirst ? 'ASC' : 'DESC'} LIMIT ?`,
       ...p,
     );
     return rows.map((r) => ({
@@ -750,6 +795,30 @@ export class Engine {
       type: r.type,
       payload: JSON.parse(r.payload) as Record<string, unknown>,
     }));
+  }
+
+  /** Everything that happened to a task: who held it and for how long, and every event in order. */
+  history(taskId: number, opts: { tree?: boolean } = {}): TaskHistory {
+    const task = this.getTask(taskId);
+    const covers = opts.tree ? [taskId, ...this.descendantIds(taskId)] : [taskId];
+    const events = this.events({ taskIds: covers, oldestFirst: true, limit: 10_000 });
+    const now = this.clock.now();
+    const claims = this.all<ClaimRow>(
+      `SELECT * FROM claim WHERE task_id IN (${covers.map(() => '?').join(',')}) ORDER BY acquired_at, id`,
+      ...covers,
+    ).map(
+      (c): ClaimHistory => ({
+        taskId: c.task_id,
+        agentId: c.agent_id,
+        epoch: c.epoch,
+        acquiredAt: c.acquired_at,
+        releasedAt: c.released_at,
+        reason: c.release_reason,
+        worktree: c.worktree,
+        heldSec: Math.max(0, (c.released_at ?? now) - c.acquired_at),
+      }),
+    );
+    return { task, covers, claims, events };
   }
 
   agents(): AgentView[] {

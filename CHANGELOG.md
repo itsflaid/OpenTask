@@ -4,6 +4,11 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- `opentask history <id> [--tree]`: the story of a task. Who held it, from when to when, how long, and why the claim ended, then every event in order. `--tree` includes subtasks.
+- `opentask log` filters: `--agent`, `--since`, `--until` (`2h`, `3d`, `today`, `yesterday`, `2026-12-04`, `"2026-12-04 17:30"`) and `--type` (an event type prefix), combinable with `--task` and `-n`. `--agent` also finds system events that name the agent, such as an expired lease. Times show a date when the events span more than a day.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

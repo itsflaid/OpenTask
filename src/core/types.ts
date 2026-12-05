@@ -164,6 +164,29 @@ export interface EventView {
   payload: Record<string, unknown>;
 }
 
+/** One period during which an agent held a task. */
+export interface ClaimHistory {
+  taskId: number;
+  agentId: string;
+  epoch: number;
+  acquiredAt: number;
+  /** Null while the claim is still active. */
+  releasedAt: number | null;
+  reason: ReleaseReason | null;
+  worktree: string | null;
+  /** Seconds held; for an active claim, up to the time of the query. */
+  heldSec: number;
+}
+
+/** The story of one task, oldest first. With `tree`, subtasks are included. */
+export interface TaskHistory {
+  task: TaskView;
+  /** Task ids the history covers: the task, plus its descendants with `tree`. */
+  covers: number[];
+  claims: ClaimHistory[];
+  events: EventView[];
+}
+
 export interface Summary {
   /** Work items (tasks without subtasks). */
   total: number;

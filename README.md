@@ -130,7 +130,9 @@ Human (run these in your own terminal):
 |---|---|
 | `init` | Set up database, AGENTS.md block and skills |
 | `add`, `edit`, `dep add\|rm` | Create and shape tasks (`edit --parent` moves one) |
-| `list`, `show`, `ready`, `log`, `agents` | Look at the board |
+| `list`, `show`, `ready`, `agents` | Look at the board |
+| `log [--agent a] [--since 2h] [--until d] [--type t] [--task id]` | Recent activity, filtered |
+| `history <id> [--tree]` | Who held a task and for how long, and every event in order |
 | `approve [-r]` | Approve agent drafts |
 | `review <id> approve\|reject` | Decide on submitted work |
 | `release`, `unblock`, `cancel`, `reopen` | Take control |
