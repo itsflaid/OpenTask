@@ -13,8 +13,9 @@ import { OpenTaskError } from '../shared/errors.js';
 import { VERSION } from '../version.js';
 import { renderDoctor, runDoctor } from './doctor.js';
 import { parseWhen } from './when.js';
-import { startWork } from './work.js';
-import { checkHook, installHook } from './hook.js';
+import { startWork, uniqueBranch } from './work.js';
+import { checkHook, checkMessageFile, installHook, installMessageHook } from './hook.js';
+import { branchFromTitle } from './gitrules.js';
 import { exportPlan, parsePlan, type PlanTask } from './markdown.js';
 import {
   displayOf,
@@ -402,7 +403,7 @@ program
   .command('work <id>')
   .description('Create a worktree and branch for a task, claim it, and show how to start there')
   .option('--as <name>', 'agent name that will hold the claim (default: derived from the folder)')
-  .option('--branch <name>', 'branch to create (default ot-<id>)')
+  .option('--branch <name>', 'branch to create (default feat/<slug of the title>, with no task id or agent name)')
   .option('--path <dir>', 'worktree path (default a sibling of the current worktree)')
   .option('--from <ref>', 'commit, branch or tag to start from', 'HEAD')
   .option('--files <glob>', 'file or glob the claim will edit (repeatable); defaults to the contract scope', collect)
@@ -416,7 +417,7 @@ program
       const r = startWork(ctx.engine, taskId, {
         repoRoot: ctx.worktreeRoot,
         worktree,
-        branch: o.branch ?? `ot-${taskId}`,
+        branch: o.branch ?? uniqueBranch(ctx.worktreeRoot, branchFromTitle(ctx.engine.getTask(taskId).title)),
         from: o.from,
         as: o.as,
         files: o.files,
@@ -637,7 +638,7 @@ program
 
 // ------------------------------------------------------------------ git hook
 
-const hook = program.command('hook').description('Optional git hook that rejects commits outside your claim scope');
+const hook = program.command('hook').description('Optional git hooks: no commits outside your claim scope, no task id or agent name in agent commit messages');
 
 hook
   .command('check')
@@ -664,13 +665,39 @@ hook
   );
 
 hook
+  .command('message <file>')
+  .description('Check a commit message file (runs as the commit-msg hook). Agents: no task id or agent name in the subject or the branch name. Always allowed for humans.')
+  .action(
+    act('human', (ctx, file: string) => {
+      const named = process.env.OPENTASK_AGENT?.trim();
+      const actor: Actor = named ? resolveAgentActor(process.env, ctx.worktreeRoot) : HUMAN;
+      const r = checkMessageFile(actor, ctx.worktreeRoot, file);
+      if (!r.ok) {
+        const fix = [
+          r.suggestion ? `use a plain subject: ${r.suggestion}` : '',
+          r.trailers.length ? `and put this in the body instead: ${r.trailers.join(' | ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        throw new OpenTaskError('E_INVALID_INPUT', `commit message rejected: ${r.problems.join('; ')}.${fix ? ' ' + fix + '.' : ''}`, {
+          subject: r.subject,
+          problems: r.problems,
+          suggestion: r.suggestion,
+          trailers: r.trailers,
+        });
+      }
+      emit(ctx, r, () => `${makeStyle().ok('✓')} commit message ok`);
+    }),
+  );
+
+hook
   .command('install')
-  .description('Write .git/hooks/pre-commit running opentask hook check. Refuses to overwrite a hook it did not write.')
-  .option('--force', 'overwrite an existing pre-commit hook')
+  .description('Write the pre-commit and commit-msg hooks. Refuses to overwrite a hook it did not write.')
+  .option('--force', 'overwrite existing hooks')
   .action(
     act('human', (ctx, o: { force?: boolean }) => {
-      const file = installHook(ctx.worktreeRoot, Boolean(o.force));
-      emit(ctx, { file }, () => `${makeStyle().ok('✓')} pre-commit hook  ${makeStyle().dim(file)}`);
+      const files = [installHook(ctx.worktreeRoot, Boolean(o.force)), installMessageHook(ctx.worktreeRoot, Boolean(o.force))];
+      emit(ctx, { file: files[0], files }, () => files.map((f) => `${makeStyle().ok('✓')} ${path.basename(f)} hook  ${makeStyle().dim(f)}`).join('\n'));
     }, true),
   );
 

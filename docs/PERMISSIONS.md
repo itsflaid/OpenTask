@@ -61,4 +61,4 @@ Ini adalah keputusan sadar untuk MVP lokal (ADR 0009): memasang autentikasi pada
 - **Permukaan MCP hanya agent** (V0.2): agent yang terhubung lewat MCP tidak memiliki tool approve/cancel sama sekali.
 - Token per-aktor yang disimpan di luar jangkauan agent, bila dibutuhkan.
 - Menjalankan agent sebagai pengguna OS lain, dengan database hanya-baca untuk mereka dan akses tulis lewat satu antarmuka.
-- Hook git yang memeriksa file yang diubah terhadap scope claim. **Ada (V0.4):** `opentask hook install` + `opentask hook check`; bukan aksi engine, human selalu lolos, agent harus memegang claim dan file staged harus di dalam scope.
+- Hook git yang memeriksa file yang diubah terhadap scope claim. **Ada (V0.4):** `opentask hook install` + `opentask hook check`; bukan aksi engine, human selalu lolos, agent harus memegang claim dan file staged harus di dalam scope. **Ada (0.2):** hook `commit-msg` (`opentask hook message`) menolak subjek commit dan nama branch agent yang memuat id task atau identitas agent (ADR 0015); human selalu lolos, dan seperti hook lain ini lapisan tambahan yang dapat dihapus.

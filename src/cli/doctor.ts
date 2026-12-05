@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { LATEST_SCHEMA_VERSION } from '../db/open.js';
 import { openRaw } from '../db/sqlite.js';
@@ -6,6 +7,8 @@ import { locate, type Location } from '../shared/paths.js';
 import { getSymbols, type Display } from '../theme/symbols.js';
 import { fmtDuration, makeStyle, ref, type Style } from './format.js';
 import { resolveAgentActor } from './identity.js';
+import { checkBranch } from './gitrules.js';
+import { HOOK_MARKER, MSG_HOOK_MARKER } from './hook.js';
 import { SKILL_DIRS } from './init.js';
 import { VERSION } from '../version.js';
 
@@ -101,6 +104,71 @@ function readBoard(dbPath: string): { schema: number; tasks: number; claims: Act
   } finally {
     db.close();
   }
+}
+
+function gitOut(cwd: string, args: string[]): string | null {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return r.status === 0 ? (r.stdout ?? '').trim() : null;
+}
+
+/** Git identity, commit hooks and branch name: what the agent git rules (ADR 0015) depend on. */
+function gitChecks(root: string, agent: string | undefined): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+  const name = gitOut(root, ['config', 'user.name']);
+  const email = gitOut(root, ['config', 'user.email']);
+  const localName = gitOut(root, ['config', '--local', '--get', 'user.name']);
+  const localEmail = gitOut(root, ['config', '--local', '--get', 'user.email']);
+  const globalName = gitOut(root, ['config', '--global', '--get', 'user.name']);
+  const globalEmail = gitOut(root, ['config', '--global', '--get', 'user.email']);
+  if (!name || !email) {
+    checks.push({
+      name: 'git identity',
+      status: 'warn',
+      detail: 'git user.name or user.email is not set',
+      hint: 'git config --global user.name "Your Name" && git config --global user.email you@example.com',
+    });
+  } else if ((localName && globalName && localName !== globalName) || (localEmail && globalEmail && localEmail !== globalEmail)) {
+    checks.push({
+      name: 'git identity',
+      status: 'warn',
+      detail: `this repository overrides your global identity (${localName ?? name} <${localEmail ?? email}>)`,
+      hint: 'agents must commit with your global git config; remove the override: git config --local --unset user.name; git config --local --unset user.email',
+    });
+  } else {
+    checks.push({ name: 'git identity', status: 'ok', detail: `${name} <${email}>${globalName ? '' : ' (repository config, no global identity)'}` });
+  }
+
+  const hooksPath = gitOut(root, ['rev-parse', '--git-path', 'hooks']);
+  const dir = hooksPath ? path.resolve(root, hooksPath) : null;
+  const has = (file: string, marker: string): boolean => {
+    try {
+      return dir !== null && readFileSync(path.join(dir, file), 'utf8').includes(marker);
+    } catch {
+      return false;
+    }
+  };
+  const installed = [has('pre-commit', HOOK_MARKER) ? 'pre-commit' : null, has('commit-msg', MSG_HOOK_MARKER) ? 'commit-msg' : null].filter((x): x is string => x !== null);
+  checks.push(
+    installed.length === 2
+      ? { name: 'git hooks', status: 'ok', detail: 'pre-commit and commit-msg' }
+      : {
+          name: 'git hooks',
+          status: 'skip',
+          detail: installed.length === 0 ? 'not installed (optional)' : `only ${installed[0]} is installed (optional)`,
+          hint: 'opentask hook install: keeps agent commits inside their scope and free of task ids and agent names',
+        },
+  );
+
+  const branch = gitOut(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (branch && branch !== 'HEAD') {
+    const problems = checkBranch(branch, agent);
+    checks.push(
+      problems.length === 0
+        ? { name: 'branch', status: 'ok', detail: branch }
+        : { name: 'branch', status: 'warn', detail: `${branch}: ${problems.join('; ')}`, hint: 'rename it: git branch -m feat/<plain-name>' },
+    );
+  }
+  return checks;
 }
 
 function modeLabel(mode: Location['mode']): string {
@@ -230,6 +298,9 @@ export function runDoctor(cwd: string = process.cwd(), opts: { env?: NodeJS.Proc
         ? `${actor.id} (derived; two agents in this worktree would collide)`
         : `${actor.id} (${source === 'as' ? '--as' : 'OPENTASK_AGENT'})`,
   });
+
+  // Git conventions for agents
+  if (loc.mode === 'git') checks.push(...gitChecks(loc.worktreeRoot, named || undefined));
 
   // Active agents
   const now = Math.floor(Date.now() / 1000);

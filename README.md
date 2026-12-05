@@ -84,7 +84,7 @@ opentask list
 Start each agent in its own git worktree, with a name:
 
 ```bash
-opentask work 1 --as opencode#1     # worktree, branch and claim in one step
+opentask work 1 --as opencode#1     # worktree, branch (feat/<title>) and claim in one step
 (cd ../your-repo-ot1 && OPENTASK_AGENT=opencode#1 opencode)
 ```
 
@@ -141,7 +141,7 @@ Human (run these in your own terminal):
 | `work <id>` | Create a worktree and branch, claim the task, print the next step |
 | `export [id]`, `import <file>` | Move a plan in and out as markdown (import creates drafts unless `--approve`) |
 | `reap` | Return tasks with an expired lease to the queue, and release claims whose worktree is gone |
-| `hook install`, `hook check` | Optional pre-commit hook rejecting commits outside your claim scope |
+| `hook install`, `hook check`, `hook message` | Optional git hooks: `pre-commit` rejects commits outside your claim scope; `commit-msg` rejects agent commits whose subject or branch carries a task id or agent name |
 | `board` | Interactive terminal board with every human action (`board --once` prints one frame) |
 | `doctor` | Diagnose the database, schema, skills, identity and active claims (read-only) |
 

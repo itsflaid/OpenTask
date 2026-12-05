@@ -115,6 +115,8 @@ Setiap keputusan masuk tabel `review` dan event `task.reviewed` (`by`: `human`/`
 
 `opentask hook install` menulis `pre-commit` yang menjalankan `opentask hook check`. Untuk **agent**, commit ditolak `E_OUT_OF_SCOPE` bila file yang di-stage tidak ada dalam scope claim yang dipegang di worktree ini, atau bila agent tidak memegang claim apa pun. **Human selalu boleh.** Scope tetap advisory untuk engine; hook ini lapisan tambahan yang bisa dihapus. Refuses menimpa hook yang tidak kami tulis (`--force`). Tidak ada file staged = lolos.
 
+`hook install` juga menulis `commit-msg` yang menjalankan `opentask hook message <file>` (ADR 0015). Untuk **agent**, commit ditolak `E_INVALID_INPUT` bila subjek lebih dari 72 karakter, kosong, memuat id task (`OT-3`, `task #3`) atau nama agent (`opencode#1`, `oc1`, nama agent yang sedang bertugas), atau bila branch saat ini bernama demikian. Pesan galat memberi subjek pengganti dan baris `Task:`/`Agent:` untuk badan commit. Merge, revert, fixup, dan squash dilewati; human selalu boleh. `opentask work` tanpa `--branch` menamai branch dari judul task (`feat/<slug>`, `-2` bila sudah ada), bukan dari id. `opentask doctor` memeriksa identitas git (peringatan bila repo menimpa konfigurasi global atau identitas kosong), hook, dan nama branch.
+
 ## 7. Kode error
 
 | Kode | Arti | Respons yang tepat |
