@@ -14,7 +14,7 @@ OpenTask is the shared task board for every agent and human working in this repo
 
 ## The loop
 
-1. **Find work.** `opentask agent ready` lists tasks you may take, highest priority first. A task that is not listed is waiting on a dependency, held by someone else, blocked, or not approved yet. Do not work on it.
+1. **Find work.** First run `opentask agent reviews`: if it lists a task, review it before taking new work (see the `opentask-review` skill). Then `opentask agent ready` lists tasks you may take, highest priority first. A task that is not listed is waiting on a dependency, held by someone else, blocked, or not approved yet. Do not work on it.
 2. **Claim it.** `opentask agent claim <id> --files "<glob>" --files "<glob>"`. List every file or folder you expect to edit. Be specific: `src/api/auth/**`, not `src/**`. A wider scope blocks other agents for no reason.
 3. **Read the contract and the handoff.** `opentask agent show <id>` prints the objective, file scope, constraints, acceptance criteria, the last structured handoff and recent notes. If the claim output says `taken over from ...`, it also prints the previous agent's handoff and any `contractDiff`; read both before touching anything.
 4. **Work inside the scope.** Edit only files you declared. If you need a file outside your scope, stop and read "When something goes wrong".
@@ -49,4 +49,4 @@ OpenTask is the shared task board for every agent and human working in this repo
 - Do not edit the OpenTask database or its files by hand.
 - Do not change the contract, scope or dependencies of a task you did not create.
 - Do not claim a task "to reserve it". Claim only what you start now.
-- If `ready` is empty, say so and stop. Do not invent work.
+- If both `reviews` and `ready` are empty, say so and stop. Do not invent work.

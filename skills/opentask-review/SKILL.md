@@ -8,7 +8,7 @@ description: Review work submitted to OpenTask: prepare an evidence-based review
 A task in `review` is waiting for a decision. Who may decide depends on the task's **review policy**, which only a human sets:
 
 - `human` (default) and `self`: a human decides. You prepare the review and give it to the user. You do not decide. OpenTask refuses `approve`, `reject` and `done` from an agent session on these tasks. Do not try to get around that.
-- `peer`: another agent decides. If `opentask agent reviews` lists the task, you may decide it with `opentask agent review <id> approve|reject -m "<what you checked and found>"`. You are never offered your own work, nor a task you ever worked on. A comment is required. A human can still overrule you, and after three sent-back rounds the task goes to a human.
+- `peer`: another agent decides. If `opentask agent reviews` lists the task, you may decide it with `opentask agent review <id> approve|reject -m "<what you checked and found>"`. You are never offered your own work, nor a task you ever worked on. A comment is required. A human can still overrule you, and after three sent-back rounds the task goes to a human. Nobody assigns a peer review and you need no claim: check `opentask agent reviews` after each submit and before you take new work. If another agent decides the task first you get `E_INVALID_TRANSITION`; move on.
 
 Either way the procedure is the same. The only difference is what you do at the end.
 

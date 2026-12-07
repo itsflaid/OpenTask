@@ -17,6 +17,7 @@ All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepa
 - `opentask work` without `--branch` now names the branch after the task title (`feat/cart-api`, then `feat/cart-api-2` if taken) instead of `ot-<id>`.
 - Schema version 4. Existing databases upgrade automatically and every existing task keeps the `human` policy. **A database that was upgraded cannot be opened by 0.1.0** (`E_SCHEMA_TOO_NEW`), so everyone working in one repository needs the same version.
 - The AGENTS.md block and the `opentask-worker` and `opentask-review` skills describe self-review, peer review and the git rules. Run `opentask init` again to refresh them in a project.
+- The AGENTS.md block and the `opentask-worker` and `opentask-review` skills now tell agents to check `opentask agent reviews` after each submit and before taking new work, and to review a listed task first. No claim is needed to review. Run `opentask init` again to refresh them in a project.
 
 ## [0.1.0] - 2026-12-04
 
