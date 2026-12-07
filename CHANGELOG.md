@@ -2,7 +2,7 @@
 
 All notable changes to OpenTask. Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-07
 
 ### Added
 

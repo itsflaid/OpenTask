@@ -1,6 +1,6 @@
 {
   "name": "opentask",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first coordination board for multiple AI coding agents working in one repository.",
   "type": "module",
   "license": "MIT",
